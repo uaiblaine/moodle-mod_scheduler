@@ -31,7 +31,10 @@
 class backup_scheduler_activity_structure_step extends backup_activity_structure_step
 {
     /**
-     * define_structure
+     * Define the scheduler, slots and appointments tree.
+     *
+     * Appointments are included only with user data. Slots are included with user data, or without it when the activity
+     * is duplicated and its "copyslotsonduplicate" setting is on.
      *
      * @return backup_nested_element
      */
@@ -50,6 +53,7 @@ class backup_scheduler_activity_structure_step extends backup_activity_structure
             MUST_EXIST
         );
 
+        // A non-interactive one-activity import is how \core_courseformat\local\cmactions::duplicate() copies an activity.
         $isduplicate = $backupinfo->type === backup::TYPE_1ACTIVITY
         && (int) $backupinfo->purpose === backup::MODE_IMPORT
         && (bool) $backupinfo->interactive === backup::INTERACTIVE_NO;
@@ -123,7 +127,7 @@ class backup_scheduler_activity_structure_step extends backup_activity_structure
 
         // Define file annotations.
         $scheduler->annotate_files('mod_scheduler', 'intro', null); // Files stored in intro field.
-        $scheduler->annotate_files('mod_scheduler', 'bookinginstructions', null); // Files stored in intro field.
+        $scheduler->annotate_files('mod_scheduler', 'bookinginstructions', null); // Files stored in booking instructions.
         $slot->annotate_files('mod_scheduler', 'slotnote', 'id'); // Files stored in slot notes.
         $appointment->annotate_files('mod_scheduler', 'appointmentnote', 'id'); // Files stored in appointment notes.
         $appointment->annotate_files('mod_scheduler', 'teachernote', 'id'); // Files stored in teacher-only notes.

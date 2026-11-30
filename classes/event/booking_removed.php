@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Defines the mod_scheduler booking form removed event.
+ * Defines the mod_scheduler booking removed event.
  *
  * @package    mod_scheduler
  * @copyright  2014 Henning Bostelmann and others (see README.txt)
@@ -25,7 +25,7 @@
 namespace mod_scheduler\event;
 
 /**
- * The mod_scheduler booking form removed event.
+ * The mod_scheduler booking removed event.
  *
  * Indicates that a student has removed their booking from a slot.
  *
@@ -39,7 +39,8 @@ class booking_removed extends slot_base
      * Create this event on a given slot.
      *
      * @param \mod_scheduler\model\slot $slot
-     * @param \stdClass|null $appointment Cancelled appointment data.
+     * @param \stdClass|null $appointment Cancelled appointment data. Its studentid and bookinggroupid go to 'other', from
+     *        which {@see \mod_scheduler\observer::booking_removed()} removes the student from the generated course group.
      * @return \core\event\base
      */
     public static function create_from_slot(

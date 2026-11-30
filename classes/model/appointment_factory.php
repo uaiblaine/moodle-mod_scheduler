@@ -33,9 +33,9 @@ namespace mod_scheduler\model;
 class appointment_factory extends mvc_child_model_factory
 {
     /**
-     * Create child
+     * Create an empty appointment in a slot.
      *
-     * @param mvc_record_model $parent
+     * @param mvc_record_model $parent the slot
      * @return appointment
      */
     public function create_child(mvc_record_model $parent) {

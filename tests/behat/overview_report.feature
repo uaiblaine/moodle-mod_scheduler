@@ -57,7 +57,7 @@ Feature: Testing overview integration in scheduler activity
       | scheduler1 | ##+5 days 6:00am##    | 45       | teacher1  | 0           | student3 |                 |
     # Slot 7 is not yet available to students
       | scheduler1 | ##+5 days 7:00am##    | 45       | teacher1  | 0           |          | ##now +2years## |
-    # Slot 8 is no longer available since the it's too close in the future
+    # Slot 8 is no longer available: it starts within the 48-hour guard time
       | scheduler1 | ##tomorrow 8:00am##  | 45       | teacher1  | 0           |          |                 |
 
   Scenario: The Scheduler activity index redirect to the activities overview

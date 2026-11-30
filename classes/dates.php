@@ -37,7 +37,7 @@ use core\activity_dates;
  */
 class dates extends activity_dates {
     /**
-     * Returns a list of important dates in mod_scheduler
+     * Returns the start and end of the booking period, each only when set.
      *
      * @return array
      */

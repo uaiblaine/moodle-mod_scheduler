@@ -84,10 +84,10 @@ function scheduler_add_instance($data, $mform = null) {
 }
 
 /**
- * Callback function for the student autocomplete.
+ * Render a selected student's label in the slot form's student autocomplete ('valuehtmlcallback').
  *
  * @param int $value user id
- * @return bool|string
+ * @return string
  * @throws \core\exception\moodle_exception
  * @throws dml_exception
  */
@@ -105,12 +105,12 @@ function scheduler_student_autocomplete_callback($value) {
 
 /**
  * Given an object containing all the necessary data,
- * (defined by the form in mod.html) this function
+ * (defined by the form in mod_form.php) this function
  * will update an existing instance with new data.
  *
  * @param stdClass $data
  * @param mod_scheduler_mod_form $mform the form that the user filled
- * @return bool the updated instance
+ * @return bool true
  * @uses $DB
  */
 function scheduler_update_instance($data, $mform) {
@@ -169,8 +169,8 @@ function scheduler_delete_instance($id) {
  * user has done with a given particular instance of this module
  * Used for user activity reports.
  *
- * $return->time = the time they did it
- * $return->info = a short text description
+ * Only $return->info is set: the numbers of attended and upcoming appointments, and the grade.
+ *
  * @param object $course the course instance
  * @param object $user the concerned user instance
  * @param object $mod the current course module instance
@@ -242,14 +242,12 @@ function scheduler_user_complete($course, $user, $mod, $scheduler) {
 }
 
 /**
- * Given a course and a time, this module should find recent activity
- * that has occurred in scheduler activities and print it out.
- * Return true if there was output, or false is there was none.
+ * Recent activity callback: the scheduler reports none and prints nothing.
  *
  * @param object $course the course instance
  * @param bool $isteacher true tells a teacher uses the function
  * @param int $timestart a time start timestamp
- * @return bool true if anything was printed, otherwise false
+ * @return bool always false (nothing printed)
  */
 function scheduler_print_recent_activity($course, $isteacher, $timestart) {
 
@@ -260,9 +258,9 @@ function scheduler_print_recent_activity($course, $isteacher, $timestart) {
 /**
  * This function returns whether a scale is being used by a scheduler.
  *
- * @param int $cmid ID of an instance of this module
+ * @param int $cmid ID of an instance of this module (scheduler.id, not a course module id)
  * @param int $scaleid the id of the scale in question
- * @return mixed
+ * @return bool
  * @uses $DB
  **/
 function scheduler_scale_used($cmid, $scaleid) {
@@ -270,7 +268,7 @@ function scheduler_scale_used($cmid, $scaleid) {
 
     $return = false;
 
-    // Note: scales are assigned using negative index in the grade field of the appointment (see mod/assignement/lib.php).
+    // A scale is stored as its negated id in scheduler.scale; a positive value is a maximum point grade.
     $rec = $DB->get_record('scheduler', ['id' => $cmid, 'scale' => -$scaleid]);
 
     if (!empty($rec) && !empty($scaleid)) {
@@ -327,6 +325,7 @@ function scheduler_reset_course_form_definition(&$mform) {
  * Default values for the reset form
  *
  * @param stdClass $course the course in which the reset takes place
+ * @return array default values keyed by form element name
  */
 function scheduler_reset_course_form_defaults($course) {
     return ['reset_scheduler_slots' => 1, 'reset_scheduler_appointments' => 1];
@@ -334,12 +333,13 @@ function scheduler_reset_course_form_defaults($course) {
 
 
 /**
- * This function is used by the remove_course_userdata function in moodlelib.
- * If this function exists, remove_course_userdata will execute it.
- * This function will remove all slots and appointments from the specified scheduler.
+ * Course reset callback, called by reset_course_userdata().
+ *
+ * In every scheduler of the course, deletes all slots with their appointments when 'reset_scheduler_slots'
+ * is set, or else only the appointments when 'reset_scheduler_appointments' is set.
  *
  * @param object $data the reset options
- * @return void
+ * @return array status entries for the reset report, one per scheduler
  */
 function scheduler_reset_userdata($data) {
     global $CFG, $DB;
@@ -405,18 +405,11 @@ function scheduler_supports($feature) {
 }
 
 /* Gradebook API */
-/*
- * add xxx_update_grades() function into mod/xxx/lib.php
- * add xxx_grade_item_update() function into mod/xxx/lib.php
- * patch xxx_update_instance(), xxx_add_instance() and xxx_delete_instance() to call xxx_grade_item_update()
- * patch all places of code that change grade values to call xxx_update_grades()
- * patch code that displays grades to students to use final grades from the gradebook
- */
 
 /**
- * Update activity grades
+ * Update the gradebook from the appointment grades; with grading off (scale 0) the grade item is deleted.
  *
- * @param object $schedulerrecord
+ * @param object $schedulerrecord scheduler record
  * @param int $userid specific user only, 0 means all
  * @param bool $nullifnone not used
  * @uses $CFG
@@ -445,9 +438,9 @@ function scheduler_update_grades($schedulerrecord, $userid = 0, $nullifnone = tr
 
 
 /**
- * Create grade item for given scheduler
+ * Create or update the grade item of a scheduler, or delete it when grading is off (scale 0).
  *
- * @param object $scheduler object
+ * @param object $scheduler scheduler record: id, name, scale, and course or courseid
  * @param mixed $grades optional array/object of grade(s); 'reset' means reset grades in gradebook
  * @return int 0 if ok, error code otherwise
  */
@@ -526,8 +519,8 @@ function scheduler_upgrade_grades() {
 /**
  * Delete grade item for given scheduler
  *
- * @param object $scheduler object
- * @return object scheduler
+ * @param object $scheduler scheduler record: id, and course or courseid
+ * @return int GRADE_UPDATE_OK, or another GRADE_UPDATE_* code from grade_update()
  */
 function scheduler_grade_item_delete($scheduler) {
     global $CFG;
@@ -576,7 +569,8 @@ function scheduler_get_file_areas($course, $cm, $context) {
  * @param int $itemid
  * @param string $filepath
  * @param string $filename
- * @return file_info_stored file_info_stored instance or null if not found
+ * @return file_info|null a scheduler_file_info for a whole area (null $itemid), a file_info_stored for a file,
+ *         or null if not found or not allowed
  */
 function scheduler_get_file_info($browser, $areas, $course, $cm, $context, $filearea, $itemid, $filepath, $filename) {
     global $CFG, $DB, $USER;
@@ -662,7 +656,7 @@ function scheduler_get_file_info($browser, $areas, $course, $cm, $context, $file
  * @category files
  * @param stdClass $course course object
  * @param stdClass $cm course module object
- * @param stdClsss $context context object
+ * @param context $context context object
  * @param string $filearea file area
  * @param array $args extra arguments
  * @param bool $forcedownload whether or not force download
@@ -763,8 +757,7 @@ function scheduler_pluginfile(
 /**
  * This function receives a calendar event and returns the action associated with it, or null if there is none.
  *
- * This is used by block_myoverview in order to display the event appropriately. If null is returned then the event
- * is not displayed on the block.
+ * Events with a null action are left out of the action event lists, such as the Timeline block on the Dashboard.
  *
  * @param calendar_event $event
  * @param \core_calendar\action_factory $factory
@@ -816,7 +809,7 @@ function scheduler_extend_settings_navigation(
     settings_navigation $settings,
     navigation_node $schedulernode,
 ): void {
-    // Check capabilities.
+    // Same capabilities as the teacher side of view.php, which serves these pages; keep in step.
     $cm = $settings->get_page()->cm;
     $context = context_module::instance($cm->id);
 

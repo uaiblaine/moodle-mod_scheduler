@@ -27,16 +27,20 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->dirroot . '/mod/scheduler/mailtemplatelib.php');
 
 /**
- * scheduler_book_slot
+ * Books a slot for a student, or for the available students of a group, then redirects to $returnurl.
  *
- * @param scheduler_instance $scheduler
+ * When the booking limit or the free places of the slot do not allow the booking, it shows an
+ * error notification and redirects instead. Does not return.
+ *
+ * @param \mod_scheduler\model\scheduler $scheduler
  * @param int $slotid
  * @param int $userid
- * @param int $groupid
- * @param scheduler_booking_form $mform
+ * @param int $groupid group to book for; 0 books $userid alone; a negative value (no group chosen) is refused
+ * @param scheduler_booking_form $mform booking form whose data is saved with the appointment of $userid, or null
  * @param mixed $formdata
  * @param mixed $returnurl
- * @throws mixed moodle_exception
+ * @throws moodle_exception when the slot does not exist, booking is closed or outside the slot's bookable period,
+ *         or the requested kind of booking is not enabled
  */
 function scheduler_book_slot($scheduler, $slotid, $userid, $groupid, $mform, $formdata, $returnurl) {
 
@@ -90,7 +94,7 @@ function scheduler_book_slot($scheduler, $slotid, $userid, $groupid, $mform, $fo
     if ($bookinglimit == 0) {
         $errormessage = get_string('selectedtoomany', 'scheduler', $bookinglimit);
     } else {
-        // Validate our user ids.
+        // Leave out students who already have an appointment in this slot.
         $existingstudents = [];
         foreach ($slot->get_appointments() as $app) {
             $existingstudents[] = $app->studentid;
@@ -99,7 +103,7 @@ function scheduler_book_slot($scheduler, $slotid, $userid, $groupid, $mform, $fo
         $userstobook = array_diff($userstobook, $existingstudents);
 
         $remaining = $slot->count_remaining_appointments();
-        // If the slot is already overcrowded...
+        // Too few places left; -1 means the slot has no limit.
         if ($remaining >= 0 && $remaining < $requiredcapacity) {
             if ($requiredcapacity > 1) {
                 $errormessage = get_string('notenoughplaces', 'scheduler');
@@ -329,6 +333,8 @@ if ($action == 'cancelbooking') {
         foreach ($slot->get_appointments() as $appointment) {
             $bookinggroupid = (int) $appointment->bookinggroupid;
 
+            // Appointments that existed before bookinggroupid was added carry -1 (upgrade step 2026092200):
+            // they count as the group's when the student is a member.
             $islegacygroupbooking = $bookinggroupid === -1
                     && isset($groupmembers[$appointment->studentid]);
 

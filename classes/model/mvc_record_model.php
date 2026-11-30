@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * A model mirroring one datebase record in a specific table of the Moodle DB.
+ * A model mirroring one database record in a specific table of the Moodle DB.
  *
  * @package    mod_scheduler
  * @copyright  2011 Henning Bostelmann and others (see README.txt)
@@ -25,7 +25,10 @@
 namespace mod_scheduler\model;
 
 /**
- * A model mirroring one datebase record in a specific table of the Moodle DB.
+ * A model mirroring one database record in a specific table of the Moodle DB.
+ *
+ * Fields of the record read and write as properties of the model; a get_<field>() or set_<field>() method takes
+ * precedence ({@see mvc_record_model::__get()}).
  *
  * @copyright  2014 Henning Bostelmann and others (see README.txt)
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -33,7 +36,7 @@ namespace mod_scheduler\model;
 abstract class mvc_record_model extends mvc_model
 {
     /**
-     * @var \stdClass the underlying data record
+     * @var \stdClass|null the underlying data record
      */
     protected $data = null;
 
@@ -109,7 +112,7 @@ abstract class mvc_record_model extends mvc_model
     }
 
     /**
-     * Save any changes to the database
+     * Save any changes to the database: insert the record if it has no id yet, else update it.
      */
     public function save() {
         global $DB;
@@ -153,7 +156,7 @@ abstract class mvc_record_model extends mvc_model
      * Set a number of properties at once.
      *
      * @param mixed $data either an array or an object describing the properties to be set
-     * @param array $propnames list of properties to be set,
+     * @param array|null $propnames list of properties to be set,
      *        or null if all properties in the input should be used
      */
     public function set_data($data, $propnames = null) {

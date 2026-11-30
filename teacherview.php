@@ -27,11 +27,11 @@ defined('MOODLE_INTERNAL') || die();
 use mod_scheduler\model\scheduler;
 
 /**
- * Print a selection box of existing slots to be scheduler in
+ * Print a menu of the existing slots a student or a group can be booked into.
  *
  * @param scheduler $scheduler
- * @param int $studentid student to schedule
- * @param int $groupid group to schedule
+ * @param int $studentid student to schedule; 0 when scheduling a group
+ * @param int $groupid group to schedule; 0 when scheduling a single student
  */
 function scheduler_print_schedulebox(scheduler $scheduler, $studentid, $groupid = 0) {
     global $output;
@@ -420,7 +420,7 @@ if (
     $DB->count_records('scheduler_slots', ['schedulerid' => $scheduler->id]) <=
          $DB->count_records('scheduler_slots', ['schedulerid' => $scheduler->id, 'teacherid' => $USER->id])
 ) {
-    // We are alone in this scheduler.
+    // Every slot belongs to the current teacher, so "All appointments" would show nothing more.
     $inactive[] = 'allappointments';
     if ($subpage = 'allappointments') {
         $subpage = 'myappointments';
@@ -627,7 +627,7 @@ if ($students === 0) {
         echo $output->box_start('maildisplay my-3');
         // Print number of students who still have to make an appointment.
         echo $output->heading(get_string('missingstudents', 'scheduler', count($reminderstudents)), 3);
-        // Print e-mail addresses and mailto links.
+        // Links to the invitation and reminder message forms.
         echo $maildisplay;
         echo $output->box_end();
     }

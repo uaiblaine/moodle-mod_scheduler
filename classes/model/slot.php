@@ -38,7 +38,7 @@ class slot extends mvc_child_record_model
     protected $appointments;
 
     /**
-     * get_table
+     * Retrieve the name of the underlying database table.
      *
      * @return string
      */
@@ -70,6 +70,7 @@ class slot extends mvc_child_record_model
      *
      * @param int $id
      * @param scheduler $scheduler
+     * @return slot
      */
     public static function load_by_id($id, scheduler $scheduler) {
         $slot = new slot($scheduler);
@@ -88,7 +89,9 @@ class slot extends mvc_child_record_model
     }
 
     /**
-     * Sets appointment-related data (grade, comments) for all student in this slot.
+     * Copies appointment-related data (grade, notes and their files) to all other appointments in this slot.
+     *
+     * Only the fields this scheduler uses are copied, and each appointment is saved.
      *
      * @param appointment $template appointment from which the data will be read
      */
@@ -118,11 +121,11 @@ class slot extends mvc_child_record_model
     }
 
     /**
-     * Distribute plugin files from a source to a target id within a file area
+     * Replace the files of one appointment's file area with copies of another appointment's files.
      *
-     * @param mixed $area
-     * @param mixed $sourceid
-     * @param mixed $targetid
+     * @param mixed $area file area, e.g. 'appointmentnote'
+     * @param mixed $sourceid appointment id to copy from
+     * @param mixed $targetid appointment id to copy to
      */
     private function distribute_file_area($area, $sourceid, $targetid) {
 
@@ -148,7 +151,7 @@ class slot extends mvc_child_record_model
     }
 
     /**
-     * Retrieve the scheduler associated with this appointment.
+     * Retrieve the scheduler associated with this slot.
      *
      * @return scheduler the scheduler
      */
@@ -159,7 +162,7 @@ class slot extends mvc_child_record_model
     /**
      * Return the teacher object
      *
-     * @return \stdClass
+     * @return \stdClass the teacher's user record, or an empty object if the slot has no teacher
      */
     public function get_teacher() {
         global $DB;
@@ -182,7 +185,7 @@ class slot extends mvc_child_record_model
     /**
      * Is this slot bookable in its bookable period for students.
      * This checks for the availability time of the slot and for the "guard time" restriction,
-     * but not for the number of actualy booked appointments.
+     * but not for the number of actually booked appointments.
      *
      * @return boolean
      */
@@ -215,7 +218,7 @@ class slot extends mvc_child_record_model
      * Get the appointment in this slot for a specific student, or null if the student doesn't have one.
      *
      * @param int $studentid the id number of the student in question
-     * @return appointment the appointment for the specified student
+     * @return appointment|null the appointment for the specified student
      */
     public function get_student_appointment($studentid) {
         $studapp = null;
@@ -262,7 +265,7 @@ class slot extends mvc_child_record_model
     /**
      * Count the remaining free appointments in this slot
      *
-     * @return int
+     * @return int the number of free places, never below 0; -1 if the slot has no limit
      */
     public function count_remaining_appointments() {
         if ($this->exclusivity == 0) {
@@ -281,7 +284,7 @@ class slot extends mvc_child_record_model
      * Get an appointment by ID
      *
      * @param int $id
-     * @return appointment
+     * @return appointment|null null if the appointment is not in this slot
      */
     public function get_appointment($id) {
         return $this->appointments->get_child_by_id($id);
@@ -290,8 +293,8 @@ class slot extends mvc_child_record_model
     /**
      * Get an array of all appointments
      *
-     * @param mixed $userfilter
-     * @return array
+     * @param mixed $userfilter array of student ids to keep; null or empty for all appointments
+     * @return array appointment objects, numerically indexed from 0
      */
     public function get_appointments($userfilter = null) {
         $apps = $this->appointments->get_children();
@@ -325,7 +328,7 @@ class slot extends mvc_child_record_model
     }
 
     /**
-     * delete
+     * Delete this slot with its appointments, calendar events and slot note files.
      */
     public function delete() {
         $this->appointments->delete_children();
@@ -397,8 +400,8 @@ class slot extends mvc_child_record_model
 
         $studentids = [];
         foreach ($myappointments as $appointment) {
-            // Per default: Bookings remain calendar events after attendance is recorded.
-            // The admin can set the config to not keep attended appointments in the calendar.
+            // Attended appointments leave the calendar unless the admin setting keepattendedincalendar
+            // (off by default) keeps them.
             if ($keepattendedincalendar || !$appointment->is_attended()) {
                 $studentids[] = $appointment->studentid;
             }
@@ -458,11 +461,13 @@ class slot extends mvc_child_record_model
     }
 
     /**
-     * Update a certain type of calendat events related to this slot.
+     * Update a certain type of calendar events related to this slot.
+     *
+     * Updates or creates an event for each user in $userids and deletes the events of any other user.
      *
      * @param string $eventtype
      * @param array $userids users to assign to the event
-     * @param \stdClass $eventdata dertails of the event
+     * @param \stdClass $eventdata details of the event
      */
     private function update_calendar_events($eventtype, array $userids, \stdClass $eventdata) {
 

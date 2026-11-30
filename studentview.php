@@ -262,7 +262,7 @@ if (!$canseefull && $bookablecnt == 0) {
             if ($remaining > 0) {
                 $groupinfo = get_string('limited', 'scheduler', $remaining . '/' . $slot->exclusivity);
             } else {
-                // Group info should not be visible to students.
+                // The slot is full: show it as complete and offer no booking.
                 $groupinfo = get_string('complete', 'scheduler');
                 $canbookthisslot = false;
             }
@@ -283,6 +283,7 @@ if (!$canseefull && $bookablecnt == 0) {
     } else if ($bookablecnt > 1) {
         $msgkey = 'canbooknappointments';
     } else {
+        // A negative count means unlimited, see scheduler::count_bookable_appointments().
         $msgkey = 'canbookunlimitedappointments';
     }
 

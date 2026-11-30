@@ -14,7 +14,9 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Potential user selector module.
+ * Ajax source of the slot form's student autocomplete: searches the scheduler's students through mod_scheduler_studentid.
+ *
+ * The scheduler id is read from the "scheduler" attribute of the autocomplete's select element.
  *
  * @module     mod_scheduler/studentid
  * @copyright  2022 University of Glasgow
@@ -25,6 +27,13 @@ define(['jquery', 'core/ajax', 'core/templates'], function($, Ajax, Templates) {
 
     return /** @alias module:mod_scheduler/studentid */ {
 
+        /**
+         * Turn the results of transport() into autocomplete options.
+         *
+         * @param {String} selector The selector of the autocomplete element.
+         * @param {Array} results Users with their rendered label in _label.
+         * @return {Array} Options with value (user id) and label.
+         */
         processResults: function(selector, results) {
             var users = [];
             $.each(results, function(index, user) {
@@ -36,6 +45,14 @@ define(['jquery', 'core/ajax', 'core/templates'], function($, Ajax, Templates) {
             return users;
         },
 
+        /**
+         * Search the students matching the query and render the mod_scheduler/studentid label of each.
+         *
+         * @param {String} selector The selector of the autocomplete element.
+         * @param {String} query The text typed so far.
+         * @param {Function} success Receives the users, each with its rendered label in _label.
+         * @param {Function} failure Receives the error.
+         */
         transport: function(selector, query, success, failure) {
             var promise;
             var users;

@@ -61,15 +61,15 @@ class scheduler_messenger
     /**
      * Gets the content of an e-mail from language strings.
      *
-     * Looks for the language string email_$template_$format and replaces the parameter values.
+     * Reads the string email_<template>_<format>. Parameter names are lower-cased first, so
+     * 'COURSE_SHORT' fills {$a->course_short}.
      *
-     * @param string $template the template's identified
+     * @param string $template Template name, e.g. 'applied' for the email_applied_* strings.
      * @param string $format the mail format ('subject', 'html' or 'plain')
-     * @param array $parameters an array ontaining pairs of parm => data to replace in template
+     * @param array $parameters Placeholder name => value.
      * @param string $module module to use language strings from
      * @param string $lang language to use
-     * @return a fully resolved template where all data has been injected
-     *
+     * @return string The string with its placeholders filled.
      */
     public static function compile_mail_template($template, $format, $parameters, $module = 'scheduler', $lang = null) {
         $params = [];
@@ -88,7 +88,7 @@ class scheduler_messenger
      * @param string $modulename
      *            name of the module that sends the message
      * @param string $messagename
-     *            name of the message in messages.php
+     *            name of the message provider in db/messages.php
      * @param int $isnotification
      *            1 for notifications, 0 for personal messages
      * @param stdClass $sender
@@ -153,16 +153,18 @@ class scheduler_messenger
     }
 
     /**
-     * Construct an array with subtitution rules for mail templates, relating to
-     * a single appointment. Any of the parameters can be null.
+     * Construct an array with substitution rules for mail templates, relating to
+     * a single appointment.
+     *
+     * Every argument but $scheduler may be null; the variables that need a null argument are left out.
      *
      * @param scheduler $scheduler The scheduler instance
      * @param slot $slot The slot data as an MVC object, may be null
      * @param user $teacher A {@see $USER} object describing the attendant (teacher)
      * @param user $student A {@see $USER} object describing the attendee (student)
-     * @param object $course A course object relating to the ontext of the message
+     * @param object $course A course object relating to the context of the message
      * @param object $recipient A {@see $USER} object describing the recipient of the message
-     *                          (used for determining the message language)
+     *                          (sets the language and the timezone of dates; null uses the current user's timezone)
      * @return array A hash with mail template substitutions
      */
     public static function get_scheduler_variables(
@@ -217,8 +219,8 @@ class scheduler_messenger
      * Send a notification message about a scheduler slot.
      *
      * @param slot $slot the slot that the notification relates to
-     * @param string $messagename name of message as in db/message.php
-     * @param string $template template name to use (language string up to prefix/postfix)
+     * @param string $messagename name of message as in db/messages.php
+     * @param string $template template name, e.g. 'applied'; see compile_mail_template()
      * @param stdClass $sender user record for sender
      * @param stdClass $recipient  user record for recipient
      * @param stdClass $teacher user record for teacher

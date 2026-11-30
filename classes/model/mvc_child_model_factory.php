@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- *  An abstract factory class for loading child records from the database.
+ * An abstract factory class for loading child records from the database.
  *
  * @package    mod_scheduler
  * @copyright  2014 Henning Bostelmann and others (see README.txt)
@@ -33,7 +33,7 @@ namespace mod_scheduler\model;
 abstract class mvc_child_model_factory extends mvc_model_factory
 {
     /**
-     * @var mvc_model the parent record
+     * @var mvc_record_model the parent record
      */
     protected $myparent;
 
@@ -46,7 +46,7 @@ abstract class mvc_child_model_factory extends mvc_model_factory
     }
 
     /**
-     * create
+     * Create a new child of this factory's parent record, with no data.
      *
      * @return mvc_model
      */
@@ -58,6 +58,7 @@ abstract class mvc_child_model_factory extends mvc_model_factory
      * Create a new child record (with no data)
      *
      * @param mvc_record_model $parent
+     * @return mvc_child_record_model
      */
     abstract public function create_child(mvc_record_model $parent);
 

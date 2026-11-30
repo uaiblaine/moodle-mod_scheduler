@@ -32,7 +32,7 @@
 class mod_scheduler_generator extends testing_module_generator
 {
     /**
-     * set default
+     * Set a property of $record only when it is not set yet.
      *
      * @param stdClass $record
      * @param string $property
@@ -46,6 +46,11 @@ class mod_scheduler_generator extends testing_module_generator
 
     /**
      * Create new scheduler module instance
+     *
+     * Besides the standard options, $options takes per-slot arrays with matching keys: 'slottimes'
+     * (start timestamps, one 10-minute slot each), 'slotteachers' (teacher id, default 2, the admin),
+     * 'slotexclusivity', 'slotvisibility', 'slotstudents' (ids of the students booked into the slot)
+     * and 'slotattended' (marks every booking of the slot attended).
      *
      * @param array|stdClass $record data for module being generated.
      * @param null|array $options general options for module.
@@ -125,9 +130,10 @@ class mod_scheduler_generator extends testing_module_generator
     }
 
     /**
-     * Create a scheduler slot, optionally with appointment for one student`.
+     * Create a scheduler slot, optionally with appointment for one student.
      *
-     * @param array $data
+     * @param array $data Slot fields; 'schedulerid' is the course module id, as
+     *     {@see behat_mod_scheduler_generator::get_scheduler_id()} resolves it.
      */
     public function create_slot(array $data): void {
 

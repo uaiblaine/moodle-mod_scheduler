@@ -29,12 +29,13 @@ namespace mod_scheduler;
  */
 class course_group_helper {
     /**
-     * Adds individually booked students to the slot's generated course group.
+     * Adds individually booked students to the slot's generated course group, creating the group if needed.
      *
      * @param model\slot $slot
      * @return void
      * @throws \coding_exception
      * @throws \dml_exception
+     * @throws \moodle_exception when the lock of the slot's group creation is not obtained within 10 seconds
      */
     public static function add_booked_students(\mod_scheduler\model\slot $slot): void {
         global $CFG;
@@ -43,7 +44,7 @@ class course_group_helper {
         $scheduler = $slot->get_scheduler();
         $mode = (int) $scheduler->groupcreation;
 
-        // Only process automatic group creation modes.
+        // Groups are generated when the slot is created (1) or first booked individually (2); 0 never generates them.
         if (!in_array($mode, [1, 2], true)) {
             return;
         }
@@ -74,17 +75,17 @@ class course_group_helper {
     }
 
     /**
-     * Removes individually booked students from the slot's generated course group.
+     * Removes the student of a cancelled individual booking from the slot's generated course group.
      *
      * @param model\slot $slot
-     * @param \stdClass $appointment
+     * @param \stdClass $appointment the cancelled appointment's studentid and bookinggroupid
      * @return void
      * @throws \dml_exception
      */
     public static function remove_booked_students(\mod_scheduler\model\slot $slot, \stdClass $appointment): void {
         global $CFG, $DB;
 
-        // Existing group bookings do not control generated group memberships.
+        // Only individual bookings (bookinggroupid 0) were added by add_booked_students().
         if ((int) $appointment->bookinggroupid !== 0) {
             return;
         }

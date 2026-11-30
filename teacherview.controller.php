@@ -41,7 +41,9 @@ function scheduler_action_doaddsession($scheduler, $formdata, moodle_url $return
         $fordays = ($data->rangeend - $data->rangestart) / DAYSECS;
     }
 
-    // Create as many slots of $duration as will fit between $starttime and $endtime and that do not conflict.
+    // On each selected day, create as many slots of $slot->duration minutes as fit in the time range. A conflict
+    // blocks the slot unless 'forcewhenoverlap' is set and every conflict is an unbooked slot of this scheduler,
+    // which is then deleted.
     $countslots = 0;
     $couldnotcreateslots = '';
     $startfrom = $data->rangestart + ($data->starthour * 60 + $data->startminute) * 60;
@@ -101,7 +103,7 @@ function scheduler_action_doaddsession($scheduler, $formdata, moodle_url $return
                 $data->endminute
             );
 
-            // This corrects around midnight bug.
+            // An end time before the start time is read as the next day.
             if ($data->timestart > $data->timeend) {
                 $data->timeend += DAYSECS;
             }

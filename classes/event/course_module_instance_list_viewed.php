@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Defines the mod_scheduler course module viewed event.
+ * Defines the mod_scheduler instance list viewed event.
  *
  * @package    mod_scheduler
  * @copyright  2014 Henning Bostelmann and others (see README.txt)
@@ -25,7 +25,7 @@
 namespace mod_scheduler\event;
 
 /**
- * The mod_scheduler course module viewed event.
+ * The mod_scheduler instance list viewed event, triggered by index.php (the course's list of schedulers).
  *
  * @package    mod_scheduler
  * @copyright  2014 Henning Bostelmann and others (see README.txt)

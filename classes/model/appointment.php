@@ -47,7 +47,7 @@ class appointment extends mvc_child_record_model
     }
 
     /**
-     * appointment constructor.
+     * Create a new, unsaved individual appointment in a slot.
      *
      * @param slot $slot
      */
@@ -63,7 +63,7 @@ class appointment extends mvc_child_record_model
     }
 
     /**
-     * save
+     * Save the appointment and update the student's grade in the gradebook.
      */
     public function save() {
         $this->data->slotid = $this->get_parent()->get_id();
@@ -73,7 +73,7 @@ class appointment extends mvc_child_record_model
     }
 
     /**
-     * delete
+     * Delete the appointment and its note files, and update the student's grade in the gradebook.
      */
     public function delete() {
         $studid = $this->studentid;
@@ -92,7 +92,7 @@ class appointment extends mvc_child_record_model
     /**
      * Retrieve the slot associated with this appointment
      *
-     * @return slot;
+     * @return slot
      */
     public function get_slot() {
         return $this->get_parent();
@@ -108,8 +108,9 @@ class appointment extends mvc_child_record_model
     }
 
     /**
-     * Return the student object.
-     * May be null if no student is assigned to this appointment (this _should_ never happen).
+     * Return the student's user record.
+     *
+     * @return \stdClass|null null if no student is assigned to this appointment, which should never happen
      */
     public function get_student() {
         global $DB;
@@ -122,6 +123,8 @@ class appointment extends mvc_child_record_model
 
     /**
      * Has this student attended?
+     *
+     * @return bool
      */
     public function is_attended() {
         return (bool) $this->data->attended;

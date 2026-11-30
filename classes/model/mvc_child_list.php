@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- *  A list of child records.
+ * A list of child records.
  *
  * @package    mod_scheduler
  * @copyright  2014 Henning Bostelmann and others (see README.txt)
@@ -25,7 +25,9 @@
 namespace mod_scheduler\model;
 
 /**
- * A list of child records.
+ * A list of child records, such as a slot's appointments, loaded from the database on first use.
+ *
+ * New children are inserted and removed ones deleted only when save_children() runs.
  *
  * @copyright  2014 Henning Bostelmann and others (see README.txt)
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -33,12 +35,12 @@ namespace mod_scheduler\model;
 class mvc_child_list
 {
     /**
-     * @var array list of child records
+     * @var array|null child records, null until load(); those read from the database are keyed by record id, new ones appended
      */
     private $children;
 
     /**
-     * @var int number of child records
+     * @var int number of child records; -1 until counted or loaded
      */
     private $childcount;
 
@@ -126,7 +128,7 @@ class mvc_child_list
      * Return a child record by its id
      *
      * @param int $id
-     * @return mvc_child_record_model child record, or null if none found
+     * @return mvc_child_record_model|null child record, or null if none found
      */
     public function get_child_by_id($id) {
         $this->load();
@@ -153,6 +155,9 @@ class mvc_child_list
 
     /**
      * Count the children in this list.
+     *
+     * The count is that of the database records when the list was loaded or first counted; children created or
+     * removed since then are not reflected.
      *
      * @return int
      */
@@ -198,9 +203,10 @@ class mvc_child_list
     }
 
     /**
-     * Remove a child record from the list
+     * Remove a child record from the list; its database record is deleted by save_children().
+     *
      * @param mvc_child_record_model $child the record to remove
-     * @throws \coding_exception if the record does nto belong to this list
+     * @throws \coding_exception if the record does not belong to this list
      */
     public function remove_child(mvc_child_record_model $child) {
         if (is_null($this->children) || !in_array($child, $this->children)) {

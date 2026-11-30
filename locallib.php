@@ -32,10 +32,12 @@ require_once(dirname(__FILE__) . '/customlib.php');
 
 /**
  * Will delete calendar events for a given scheduler slot, and not complain if the record does not exist.
- * The only argument this function requires is the complete database record of a scheduler slot.
- * @param object $slot the slot instance
+ *
+ * Same event types as {@see \mod_scheduler\model\slot::clear_calendar()}, which the slot model uses.
+ *
+ * @param object $slot the slot record; only its id is read
  * @uses $DB
- * @return bool true if success, false otherwise
+ * @return bool always true: delete_records() throws a dml_exception on failure
  */
 function scheduler_delete_calendar_events($slot) {
     global $DB;
@@ -47,7 +49,6 @@ function scheduler_delete_calendar_events($slot) {
     $studentdeletionsuccess = $DB->delete_records('event', ['eventtype' => $studenteventtype]);
 
     return ($teacherdeletionsuccess && $studentdeletionsuccess);
-    // This return may not be meaningful if the delete records functions do not return anything meaningful.
 }
 
 
@@ -58,8 +59,8 @@ function scheduler_delete_calendar_events($slot) {
  *
  * @uses $CFG
  * @uses $USER
- * @param user $user A {@see $USER} object representing a user
- * @param course $course A {@see $COURSE} object representing a course
+ * @param stdClass $user user record
+ * @param stdClass $course course record
  * @param bool $messageselect whether to include a checkbox to select the user
  * @param bool $return whether the HTML fragment is to be returned as a string (otherwise printed)
  * @return string HTML fragment, if so selected
@@ -352,14 +353,15 @@ class scheduler_file_info extends file_info
 /**
  * Creates a course group for the specified slot and scheduler.
  *
- * This function generates a new course group for the provided slot and scheduler
- * if it does not already exist. The group is named based on the scheduler's name,
- * slot's start time, and course ID.
+ * Returns the slot's existing group when scheduler_slots.coursegroupid still points to a group of the course;
+ * otherwise creates one, named by {@see scheduler_create_coursegroupname()}, and stores its id in the slot row.
+ * The check and the creation run under a core lock per slot.
  *
- * @param object $slot The slot object containing the relevant information (e.g., scheduler ID, start time, etc.).
- * @return int The ID of the newly created course group.
+ * @param object $slot slot record or model with id, schedulerid and starttime; its coursegroupid is set on return
+ * @return int The ID of the slot's course group.
  *
  * @throws dml_exception If a database query error occurs.
+ * @throws moodle_exception If the lock is not obtained within 10 seconds.
  */
 function scheduler_create_coursegroup($slot) {
     global $DB, $CFG;
@@ -407,14 +409,13 @@ function scheduler_create_coursegroup($slot) {
 }
 
 /**
- * Creates a unique name for a course group based on the provided slot and course data.
+ * Creates a unique name for a course group based on the provided slot and scheduler data.
  *
- * This function constructs a name using the scheduler's name, slot's start time, and course ID,
- * ensuring uniqueness by appending an incremented identifier if other groups share
- * a similar name pattern.
+ * The name is the scheduler name, then ' - ', the start time, the 'slot' lang string and the slot id, which
+ * makes it unique. The scheduler name is truncated so that the whole name fits the 254 characters of groups.name.
  *
  * @param string $name Scheduler name.
- * @param int $time The slot start time.
+ * @param int $time The slot start time, written as 'Y-m-d H:i' in the server timezone.
  * @param int $slotid The slot ID.
  * @return string The generated course group name.
  * @throws coding_exception

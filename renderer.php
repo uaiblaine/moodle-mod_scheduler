@@ -39,7 +39,7 @@ require_once($CFG->dirroot . '/mod/assign/locallib.php');
 class mod_scheduler_renderer extends plugin_renderer_base
 {
     /**
-     * Constructor method, calls the parent constructor
+     * Calls the parent constructor only when a page is given.
      *
      * @param moodle_page $page
      * @param string $target one of rendering target constants
@@ -53,7 +53,7 @@ class mod_scheduler_renderer extends plugin_renderer_base
     /**
      * Format a date in the current user's timezone.
      * @param int $date a timestamp
-     * @return string printable date
+     * @return string printable date, or '' for 0
      */
     public static function userdate($date) {
         if ($date == 0) {
@@ -65,20 +65,24 @@ class mod_scheduler_renderer extends plugin_renderer_base
 
     /**
      * Format a time in the current user's timezone.
+     *
+     * Uses the user's calendar time format preference, else the site's calendar time format,
+     * else the language's strftimetime.
+     *
      * @param int $date a timestamp
-     * @return string printable time
+     * @return string printable time, or '' for 0
      */
     public static function usertime($date) {
         if ($date == 0) {
             return '';
         } else {
-            $timeformat = get_user_preferences('calendar_timeformat'); // Get user config.
+            $timeformat = get_user_preferences('calendar_timeformat');
             if (empty($timeformat)) {
-                $timeformat = get_config(null, 'calendar_site_timeformat'); // Get calendar config if above not exist.
+                $timeformat = get_config(null, 'calendar_site_timeformat');
             }
 
             if (empty($timeformat)) {
-                $timeformat = get_string('strftimetime'); // Get locale default format if both of the above do not exist.
+                $timeformat = get_string('strftimetime');
             }
 
             return userdate($date, $timeformat);
@@ -92,7 +96,8 @@ class mod_scheduler_renderer extends plugin_renderer_base
      *            a timestamp, start time of the slot
      * @param int $duration
      *            length of the slot in minutes
-     * @return stdClass date and time formatted for usage in language strings
+     * @return stdClass date and time formatted for usage in language strings: date, starttime, endtime,
+     *         shortdatetime and duration
      */
     public static function slotdatetime($slotdate, $duration) {
         $shortformat = get_string('strftimedatetimeshort');
@@ -116,7 +121,7 @@ class mod_scheduler_renderer extends plugin_renderer_base
      * Get a list of levels in a grading scale.
      *
      * @param int $scaleid id number of the scale
-     * @return array levels on the scale
+     * @return array levels on the scale, keyed from 1 like the grades stored on it; empty if the scale does not exist
      */
     public function get_scale_levels($scaleid) {
         global $DB;
@@ -137,10 +142,11 @@ class mod_scheduler_renderer extends plugin_renderer_base
     /**
      * Formats a grade in a specific scheduler for display.
      *
-     * @param mixed $subject either a scheduler instance or a scale id
+     * @param mixed $subject either a scheduler instance or the value of its scale field
+     *        (maximum points when positive, minus the scale id when negative, 0 for no grading)
      * @param string $grade the grade to be displayed
      * @param bool $short formats the grade in short form (result empty if grading is
-     * not used, or no grade is available; parantheses are put around the grade if it is present)
+     * not used, or no grade is available; parentheses are put around the grade if it is present)
      * @param int $decimals number of decimals to use for formatting/rounding, 0 by default
      * @return string the formatted grade
      */
@@ -229,7 +235,7 @@ class mod_scheduler_renderer extends plugin_renderer_base
      * @param string $content content of the note
      * @param int $format format of the note
      * @param context $context context of the note
-     * @param string $area file ara for embedded files
+     * @param string $area file area for embedded files
      * @param int $itemid item id for embedded files
      * @return string the formatted note
      */
@@ -290,7 +296,7 @@ class mod_scheduler_renderer extends plugin_renderer_base
      * That is, the full name of the user is displayed with a link to a given appointment.
      *
      * @param unknown $scheduler the scheduler in whose context the link is
-     * @param unknown $user the use in question
+     * @param unknown $user the user in question
      * @param unknown $appointmentid id number of the appointment to link to
      * @return string HTML code of the link
      */
@@ -317,8 +323,7 @@ class mod_scheduler_renderer extends plugin_renderer_base
         $fs = get_file_storage();
         $o = '';
 
-        // We retrieve all files according to the time that they were created.  In the case that several files were uploaded
-        // at the sametime (e.g. in the case of drag/drop upload) we revert to using the filename.
+        // Files are listed by filename; directories are left out.
         $files = $fs->get_area_files($contextid, 'mod_scheduler', $filearea, $itemid, "filename", false);
         if ($files) {
             $o .= html_writer::start_tag('ul', ['class' => 'scheduler_filelist']);
@@ -349,10 +354,10 @@ class mod_scheduler_renderer extends plugin_renderer_base
      * Construct a tab header in the teacher view.
      *
      * @param moodle_url $baseurl
-     * @param string $namekey
-     * @param string $what
-     * @param string $subpage
-     * @param string $nameargs
+     * @param string $namekey string id of the tab name
+     * @param string $what value of the 'what' URL parameter
+     * @param string $subpage value of the 'subpage' URL parameter; the tab id is $subpage, or $what when it is empty
+     * @param string $nameargs parameter of the tab name string
      * @return tabobject
      */
     private function teacherview_tab(moodle_url $baseurl, $namekey, $what, $subpage = '', $nameargs = null) {
@@ -418,7 +423,7 @@ class mod_scheduler_renderer extends plugin_renderer_base
     /**
      * Render a table of slots
      *
-     * @param scheduler_slot_table $slottable the table to rended
+     * @param scheduler_slot_table $slottable the table to render
      * @return string the HTML output
      */
     public function render_scheduler_slot_table(scheduler_slot_table $slottable) {
@@ -591,7 +596,7 @@ class mod_scheduler_renderer extends plugin_renderer_base
     }
 
     /**
-     * Rendering a list of student, to be displayed within a larger table
+     * Render a list of students, to be displayed within a larger table
      *
      * @param scheduler_student_list $studentlist
      * @return string
@@ -833,6 +838,7 @@ class mod_scheduler_renderer extends plugin_renderer_base
         }
 
         $context = $menu->export_for_template($this);
+        // Moodle 5.0 moved to Bootstrap 5: the flag makes action_menu_trigger.mustache write data-bs-toggle.
         if ($CFG->version > 2025041400) {
             $context->primary->bs5 = "bs5";
         }

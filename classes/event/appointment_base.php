@@ -51,7 +51,7 @@ abstract class appointment_base extends \core\event\base
     }
 
     /**
-     * Set data of the event from an appointment record.
+     * Set data of the event from an appointment, with snapshots of its appointment, slot and scheduler records.
      *
      * @param \mod_scheduler\model\appointment $appointment
      */

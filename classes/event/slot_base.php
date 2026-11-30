@@ -38,7 +38,7 @@ abstract class slot_base extends \core\event\base
     protected $slot;
 
     /**
-     * Return the base data fields for a slot
+     * Return the base data fields for a slot: objectid is the slot id, relateduserid the slot's teacher.
      *
      * @param \mod_scheduler\model\slot $slot the slot in question
      * @return array

@@ -164,7 +164,7 @@ abstract class scheduler_slotform_base extends moodleform
     }
 
     /**
-     * Add theduration field to the form.
+     * Add the duration field to the form.
      * @param string $minuteslabel language key for the "minutes" label
      */
     protected function add_duration_field($minuteslabel = 'minutes') {
@@ -188,14 +188,11 @@ abstract class scheduler_slotform_base extends moodleform
     }
 
     /**
-     * Retrieves visibility options for the scheduler.
+     * Options of the member visibility select.
      *
-     * This function returns an associative array of available visibility settings
-     * for the scheduler. The keys of the array are the visibility constants defined
-     * elsewhere, and the values are the respective language strings for those options.
+     * Same list as {@see mod_scheduler_mod_form::get_visibilities()}.
      *
-     * @return array An associative array where the keys are visibility constants
-     *               and the values are localized strings for the visibility modes.
+     * @return array SCHEDULER_VISIBILITY_* constant (lib.php) => localised label.
      * @throws coding_exception
      */
     protected function get_visibilities(): array {
@@ -856,7 +853,7 @@ class scheduler_addsession_form extends scheduler_slotform_base {
             $errors['timerange'] = get_string('negativetimerange', 'scheduler');
         }
 
-        // First slot is in the past.
+        // First slot is in the past. The range starts at midnight of the chosen day, so today passes.
         if ($data['rangestart'] < time() - DAYSECS) {
             $errors['rangestart'] = get_string('startpast', 'scheduler');
         }
@@ -866,7 +863,7 @@ class scheduler_addsession_form extends scheduler_slotform_base {
             $errors['breakgroup'] = get_string('breaknotnegative', 'scheduler');
         }
 
-        // Conflict checks are now being done after submitting the form.
+        // Conflicts are checked slot by slot when the session is created, see scheduler_action_doaddsession().
 
         return $errors;
     }

@@ -68,7 +68,9 @@ class observer {
     }
 
     /**
-     * Removes students from the course group.
+     * Removes the student of a cancelled booking from the slot's generated course group.
+     *
+     * Events triggered without the cancelled appointment's data in 'other' are ignored.
      *
      * @param event\booking_removed $event
      * @return void

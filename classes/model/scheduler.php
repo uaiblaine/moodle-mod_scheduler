@@ -63,7 +63,7 @@ class scheduler extends mvc_record_model
     protected $slots;
 
     /**
-     * get_table
+     * Retrieve the name of the underlying database table.
      *
      * @return string
      */
@@ -82,7 +82,7 @@ class scheduler extends mvc_record_model
     /**
      * Create a scheduler instance from the database.
      *
-     * @param int $id module id of the scheduler
+     * @param int $id id of the scheduler instance (scheduler.id), not the course module id
      * @return scheduler
      */
     public static function load_by_id($id) {
@@ -106,7 +106,7 @@ class scheduler extends mvc_record_model
     /**
      * Create a scheduler instance from an already loaded record.
      *
-     * @param int $id the module id of the scheduler
+     * @param int $id id of the scheduler instance (scheduler.id)
      * @param \stdClass $coursemodule course module record
      * @return scheduler
      */
@@ -187,7 +187,7 @@ class scheduler extends mvc_record_model
     /**
      * Retrieve the activity module context of this scheduler
      *
-     * @return context_module
+     * @return \context_module
      */
     public function get_context() {
         if ($this->context == null) {
@@ -268,7 +268,8 @@ class scheduler extends mvc_record_model
     /**
      * Retrieve the name for "teacher" in the context of this scheduler
      *
-     * TODO: This involves part of the presentation, should it be here?
+     * Returns the scheduler's staffrolename setting through format_string(), or the 'teacher'
+     * string of this plugin when that setting is empty.
      *
      * @return string
      */
@@ -349,7 +350,7 @@ class scheduler extends mvc_record_model
 
     /**
      * Whether this scheduler uses "teacher notes" visible to teachers only
-     * @return bool whether appointment notes are used
+     * @return bool whether teacher notes are used
      */
     public function uses_teachernotes() {
         return (floor($this->data->usenotes / 2) % 2 == 1);
@@ -447,7 +448,8 @@ class scheduler extends mvc_record_model
      * Return grade for given user or all users.
      *
      * @param int $userid optional user id, 0 means all users
-     * @return array array of grades, false if none
+     * @return array|false objects with userid and rawgrade (null when ungraded), keyed by user id;
+     *                     false when this scheduler does not use grades
      */
     public function get_user_grades($userid = 0) {
         global $CFG, $DB;
@@ -560,10 +562,11 @@ class scheduler extends mvc_record_model
 
     /**
      * Get gradebook information for a particular student.
-     * The return value is a grade_grade object.
+     * The return value is the student's entry from {@see grade_get_grades()} (grade, str_grade, hidden, ...),
+     * not a grade_grade object.
      *
      * @param int $studentid id number of the student
-     * @return \stdClass the gradebook information. May be null if no info is found.
+     * @return \stdClass|null the gradebook information, or null if no info is found
      */
     public function get_gradebook_info($studentid) {
 
@@ -588,7 +591,7 @@ class scheduler extends mvc_record_model
      * @param string $havingcond HAVING condition
      * @param array $params parameters for DB query
      * @param mixed $limitfrom query limit from here
-     * @param mixed $limitnum max number od records to fetch
+     * @param mixed $limitnum max number of records to fetch
      * @param string $orderby ORDER BY fields
      * @return slot[]
      */
@@ -667,7 +670,7 @@ class scheduler extends mvc_record_model
     protected $studparno = 0;
 
     /**
-     * Return a WHERE condition relating to sutdents in a slot
+     * Return a WHERE condition relating to students in a slot
      *
      * @param array $params parameters for the query (by reference)
      * @param int $studentid id of student to look for
@@ -698,6 +701,7 @@ class scheduler extends mvc_record_model
      *
      * @param int $id
      * @return slot
+     * @throws \dml_missing_record_exception if the slot does not belong to this scheduler
      * @uses $DB
      */
     public function get_slot($id) {
@@ -757,7 +761,7 @@ class scheduler extends mvc_record_model
 
     /**
      * Retrieves upcoming slots booked by a student. These will be sorted by start time.
-     * A slot is "upcoming" if it as been booked but is not attended.
+     * A slot is "upcoming" if it has been booked but is not attended.
      *
      * @param int $studentid
      * @return slot[]
@@ -819,7 +823,7 @@ class scheduler extends mvc_record_model
     }
 
     /**
-     * Does htis scheduler have a slot where a certain student is booked?
+     * Does this scheduler have a slot where a certain student is booked?
      *
      * @param int $studentid student to look for
      * @param bool $mustbeattended include only attended slots
@@ -836,6 +840,9 @@ class scheduler extends mvc_record_model
 
     /**
      * Does this scheduler contain any slots where a certain group has booked?
+     *
+     * Appointments with bookinggroupid -1 (from before group bookings were recorded) count
+     * when their student is currently a member of the group.
      *
      * @param int $groupid the group to look for
      * @param bool $mustbeattended include only attended slots
@@ -949,7 +956,7 @@ class scheduler extends mvc_record_model
      * @param int $groupid find only slots with a teacher in this group, can be 0
      * @param mixed $limitfrom start from this entry
      * @param mixed $limitnum max number of entries
-     * @param int $timerange whether to include past/future slots (0=all, 1=future, 0=past)
+     * @param int $timerange whether to include past/future slots (0=all, 1=future, 2=past)
      * @return slot[]
      */
     public function get_slots_for_teacher($teacherid, $groupid = 0, $limitfrom = '', $limitnum = '', $timerange = 0) {
@@ -963,7 +970,7 @@ class scheduler extends mvc_record_model
      * @param int $groupid find only slots with a teacher in this group
      * @param mixed $limitfrom start from this entry
      * @param mixed $limitnum max number of entries
-     * @param int $timerange whether to include past/future slots (0=all, 1=future, 0=past)
+     * @param int $timerange whether to include past/future slots (0=all, 1=future, 2=past)
      * @return slot[]
      */
     public function get_slots_for_group($groupid, $limitfrom = '', $limitnum = '', $timerange = 0) {
@@ -972,10 +979,13 @@ class scheduler extends mvc_record_model
     }
 
 
-    /* ************** End of slot retrieveal routines ******************** */
+    /* ************** End of slot retrieval routines ******************** */
 
     /**
-     * Returns an array of slots that would overlap with this one.
+     * Returns the slots that overlap the given time range and have not ended yet.
+     *
+     * Each record also carries schedulername, isself (1 for slots of this scheduler),
+     * courseid, courseshortname, coursefullname and numstudents.
      *
      * @param int $starttime the start of time slot as a timestamp
      * @param int $endtime end of time slot as a timestamp
@@ -1059,7 +1069,8 @@ class scheduler extends mvc_record_model
      * retrieves an appointment and the corresponding slot
      *
      * @param mixed $appointmentid
-     * @return mixed List of (slot, scheduler_appointment)
+     * @return mixed List of (slot, appointment)
+     * @throws \dml_missing_record_exception if the appointment does not belong to this scheduler
      */
     public function get_slot_appointment($appointmentid) {
         global $DB;
@@ -1169,7 +1180,9 @@ class scheduler extends mvc_record_model
     /**
      * Get list of available users with a certain capability.
      *
-     * @param string $capability the capabilty to look for
+     * Only users with an active enrolment who pass the activity's availability conditions are returned.
+     *
+     * @param string $capability the capability to look for
      * @param int|array $groupids - group id or array of group ids; if set, will only return users who are in these groups.
      *                             (for legacy processing, allow also group objects and arrays of these)
      * @return \stdClass[] array of moodle user records
@@ -1233,7 +1246,7 @@ class scheduler extends mvc_record_model
      * Get list of available teachers (i.e., users that can offer slots)
      *
      * @param mixed $groupids - only return users who are in this group.
-     * @return \stdClass array of moodle user records
+     * @return \stdClass[] array of moodle user records
      */
     public function get_available_teachers($groupids = 0) {
 
@@ -1268,7 +1281,7 @@ class scheduler extends mvc_record_model
      *            the routine will return the number of students rather than a list
      *            (this is for performance reasons).
      * @param bool $onlymandatory include only students who _must_ (rather than _can_) make
-     *            another appointment. This matters onyl in schedulers where students can make
+     *            another appointment. This matters only in schedulers where students can make
      *            unlimited appointments.
      * @return int|array of moodle user records; or int 0 if there are no students in the course;
      *            or the number of students if there are too many students. Array keys are student ids.
@@ -1299,7 +1312,9 @@ class scheduler extends mvc_record_model
     /**
      * Get a list of student groups that can still make an appointment.
      *
-     * @return int|array of moodle group records; or int 0 if there are no groups in the course.
+     * A group that has booked is left out; in 'onetime' mode ("at a time") only while that booking is unattended.
+     *
+     * @return \stdClass[] moodle group records keyed by group id; empty if no group can book.
      */
     public function get_groups_for_scheduling() {
         // Get all groups that can book slots.
@@ -1320,7 +1335,9 @@ class scheduler extends mvc_record_model
     }
 
     /**
-     * Delete an appointment, and do whatever is needed
+     * Delete an appointment through its slot, so that grades, note files and calendar events follow.
+     *
+     * Does nothing if the appointment does not exist.
      *
      * @param int $appointmentid
      * @uses $DB
@@ -1341,10 +1358,9 @@ class scheduler extends mvc_record_model
     }
 
     /**
-     * Frees all empty slots that are in the past, hence no longer bookable.
-     * This applies to all schedulers in the system.
+     * Deletes empty slots that have started, hence are no longer bookable.
+     * This applies to all schedulers in the system, at most 1000 slots per call.
      *
-     * @uses $CFG
      * @uses $DB
      */
     public static function free_late_unused_slots() {

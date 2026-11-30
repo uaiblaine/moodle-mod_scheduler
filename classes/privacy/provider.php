@@ -85,7 +85,7 @@ class provider implements
                 'teachernoteformat' => 'privacy:metadata:scheduler_appointment:teachernoteformat',
                 'studentnote' => 'privacy:metadata:scheduler_appointment:studentnote',
                 'studentnoteformat' => 'privacy:metadata:scheduler_appointment:studentnoteformat',
-                // The fields "timecreated" and "timemodifed" are technical only, they do not contain personal data.
+                // The fields "timecreated" and "timemodified" are technical only, they do not contain personal data.
             ],
             'privacy:metadata:scheduler_appointment'
         );
@@ -196,7 +196,7 @@ class provider implements
      * Will return null if the context was not found.
      *
      * @param \context $context the context of the scheduler.
-     * @return \mod_scheduler\model\scheduler scheduler object, or null if not found.
+     * @return \mod_scheduler\model\scheduler|null scheduler object, or null if not found.
      */
     private static function load_scheduler_for_context(\context $context) {
         global $DB;
@@ -269,7 +269,7 @@ class provider implements
             }
 
             if (!$lastrow || $row->slotid != $lastrow->slotid) {
-                // Export previous slot record.
+                // Export the slot record on the first row of each slot.
                 self::export_slot($context, $user, $row);
             }
 
@@ -283,15 +283,15 @@ class provider implements
     }
 
     /**
-     * format_note
+     * Format a note for export, pointing its embedded file URLs into the export.
      *
      * @param string $notetext
      * @param int $noteformat
-     * @param string $filearea
-     * @param int $id
+     * @param string $filearea file area of the note's embedded files, or '' if it has none
+     * @param int $id item id of the file area
      * @param \context $context
      * @param content_writer $wrc
-     * @param string $exportarea
+     * @param array $exportarea subcontext the note is exported to, e.g. ['slot 12']
      * @return string
      */
     private static function format_note(

@@ -51,9 +51,9 @@ class behat_mod_scheduler_generator extends behat_generator_base
     }
 
     /**
-     * Get the teacher user ID using a user idnumber.
+     * Get the teacher's user id from a username.
      *
-     * @param string $idnumber
+     * @param string $idnumber The username
      * @return int The user id
      */
     protected function get_teacher_id(string $idnumber): int {
@@ -61,10 +61,10 @@ class behat_mod_scheduler_generator extends behat_generator_base
     }
 
     /**
-     * Get the student user ID using a user idnumber.
+     * Get the student's user id from a username.
      *
-     * @param string $idnumber
-     * @return int The user id
+     * @param string $idnumber The username; empty for a slot without a booking
+     * @return int The user id, or 0 when $idnumber is empty
      */
     protected function get_student_id(string $idnumber): int {
         if ($idnumber) {

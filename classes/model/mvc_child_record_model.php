@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * A model mirroring one datebase record which as a "parent-child" relationship to a record in another table.
+ * A model mirroring one database record which has a "parent-child" relationship to a record in another table.
  *
  * @package    mod_scheduler
  * @copyright  2011 Henning Bostelmann and others (see README.txt)
@@ -25,7 +25,7 @@
 namespace mod_scheduler\model;
 
 /**
- * A model mirroring one datebase record which as a "parent-child" relationship to a record in another table.
+ * A model mirroring one database record which has a "parent-child" relationship to a record in another table.
  *
  * @copyright  2014 Henning Bostelmann and others (see README.txt)
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later

@@ -39,7 +39,7 @@ class slot_deleted extends slot_base
      * Create this event on a given slot.
      *
      * @param \mod_scheduler\model\slot $slot
-     * @param string $action
+     * @param string $action the teacher view action that deleted the slot, e.g. 'deleteslots' or 'addsession-conflict'
      * @return \core\event\base
      */
     public static function create_from_slot(\mod_scheduler\model\slot $slot, $action) {

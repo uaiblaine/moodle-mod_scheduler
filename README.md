@@ -288,8 +288,8 @@ Database tables, all deleted with the activity or the course:
 
 Files: the slot notes, the appointment notes and the files students upload with the booking form
 are kept in the activity's file areas. Grades go to the gradebook, events to the calendar. The
-task "Purge unused slots" (every five minutes) deletes past slots that nobody booked when the
-activity asks for it; the task "Send reminders" emails students before their appointment.
+task "Purge unused slots" (every five minutes) deletes every past slot that nobody booked, in
+every Scheduler of the site; the task "Send reminders" emails students before their appointment.
 
 The privacy provider exports and deletes the appointments, the slots a user teaches and the
 files above.

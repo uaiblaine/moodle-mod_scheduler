@@ -21,7 +21,7 @@ use context_module;
 use stdClass;
 
 /**
- * Class manager for scheduler activity
+ * Holds one scheduler activity's course module, context, course and instance record.
  *
  * @package   mod_scheduler
  * @copyright 2025 Luca Bösch <luca.boesch@bfh.ch>

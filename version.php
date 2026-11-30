@@ -25,7 +25,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 /*
- * This is the development branch (master) of the scheduler module.
+ * Moodle 5.3 branch of a fork of learnweb/moodle-mod_scheduler. Version numbers follow upstream's YYYYMMDDXX scheme,
+ * and a fork-only bump takes a number above upstream's latest, so an upstream merge never goes below an installed version.
  */
 
 $plugin->component = 'mod_scheduler'; // Full name of the plugin (used for diagnostics).

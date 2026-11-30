@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Controller for scheduler module.
+ * Permission checks for the scheduler module.
  *
  * @package    mod_scheduler
  * @copyright  2019 Henning Bostelmann and others (see README.txt)
@@ -25,7 +25,7 @@
 namespace mod_scheduler\permission;
 
 /**
- * The base class for controllers.
+ * The scheduler's rules for who may see and edit slots and appointments.
  *
  * @copyright  2019 Henning Bostelmann and others (see README.txt)
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -43,7 +43,9 @@ class scheduler_permissions extends permissions_manager
     }
 
     /**
-     * teacher_can_see_slot
+     * Whether the user may see a slot in the teacher view.
+     *
+     * Any slot with manageallappointments or canseeotherteachersbooking; their own slots with manage or attend.
      *
      * @param \mod_scheduler\model\slot $slot
      * @return bool
@@ -59,7 +61,7 @@ class scheduler_permissions extends permissions_manager
     }
 
     /**
-     * can_edit_slot
+     * Whether the user may edit a slot: any slot with manageallappointments, their own slots with manage.
      *
      * @param \mod_scheduler\model\slot $slot
      * @return bool
@@ -75,7 +77,7 @@ class scheduler_permissions extends permissions_manager
     }
 
     /**
-     * can_edit_own_slots
+     * Whether the user may edit at least their own slots.
      *
      * @return bool
      */
@@ -84,16 +86,16 @@ class scheduler_permissions extends permissions_manager
     }
 
     /**
-     * can_edit_all_slots
+     * Whether the user may edit the slots of every teacher.
      *
-     * @return bool|mixed
+     * @return bool
      */
     public function can_edit_all_slots() {
         return $this->has_capability('manageallappointments');
     }
 
     /**
-     * can_see_all_slots
+     * Whether the user may see the slots of every teacher.
      *
      * @return bool
      */
@@ -102,7 +104,10 @@ class scheduler_permissions extends permissions_manager
     }
 
     /**
-     * can_see_appointment
+     * Whether the user may see an appointment.
+     *
+     * Any appointment with manageallappointments or canseeotherteachersbooking; the slot's teacher with attend;
+     * the appointment's student with appoint.
      *
      * @param \mod_scheduler\model\appointment $app
      * @return bool
@@ -120,7 +125,10 @@ class scheduler_permissions extends permissions_manager
     }
 
     /**
-     * can_edit_grade
+     * Whether the user may edit the grade of an appointment.
+     *
+     * Any appointment with manageallappointments or editallgrades. The slot's teacher passes on the
+     * user id alone, without a capability check.
      *
      * @param \mod_scheduler\model\appointment $app
      * @return bool
@@ -134,7 +142,10 @@ class scheduler_permissions extends permissions_manager
     }
 
     /**
-     * can_edit_attended
+     * Whether the user may mark an appointment as attended or not.
+     *
+     * Any appointment with manageallappointments or editallattended. The slot's teacher passes on the
+     * user id alone, without a capability check.
      *
      * @param \mod_scheduler\model\appointment $app
      * @return bool
@@ -148,7 +159,10 @@ class scheduler_permissions extends permissions_manager
     }
 
     /**
-     * can_edit_notes
+     * Whether the user may edit the notes of an appointment.
+     *
+     * Any appointment with manageallappointments or editallnotes. The slot's teacher passes on the
+     * user id alone, without a capability check.
      *
      * @param \mod_scheduler\model\appointment $app
      * @return bool

@@ -38,23 +38,23 @@ require_once($CFG->libdir . '/formslib.php');
  */
 class scheduler_booking_form extends moodleform
 {
-    /** @var mixed */
+    /** @var slot the slot being booked */
     protected $slot;
-    /** @var mixed */
+    /** @var appointment|null the appointment set by prepare_booking_data() */
     protected $appointment = null;
-    /** @var mixed */
+    /** @var array filemanager options of the student file upload, set in definition() */
     protected $uploadoptions;
-    /** @var mixed */
+    /** @var array editor options of the student note, set in definition() */
     protected $noteoptions = [];
-    /** @var mixed */
+    /** @var bool whether an existing booking is being edited */
     protected $existing;
 
     /**
-     * scheduler_booking_form constructor.
+     * Create the booking form for a slot.
      *
      * @param slot $slot
-     * @param mixed $action
-     * @param bool $existing
+     * @param mixed $action the action attribute for the form
+     * @param bool $existing true to edit an existing booking: no captcha, and the default submit label
      */
     public function __construct(slot $slot, $action, $existing = false) {
         $this->slot = $slot;
@@ -90,6 +90,7 @@ class scheduler_booking_form extends moodleform
                 $this->noteoptions
             );
             $mform->setType('studentnote', PARAM_RAW); // Must be PARAM_RAW for rich text editor content.
+            // Value 2 is the "Yes, student must enter a message" option of the activity settings.
             if ($scheduler->usestudentnotes == 2) {
                 $mform->addRule('studentnote_editor', get_string('notesrequired', 'scheduler'), 'required');
             }
@@ -126,7 +127,7 @@ class scheduler_booking_form extends moodleform
      * @param array $data array of ("fieldname"=>value) of submitted data
      * @param array $files array of uploaded files "element_name"=>tmp_file_path
      * @return array of "element_name"=>"error_description" if there are errors,
-     *         or an empty array if everything is OK (true allowed for backwards compatibility too).
+     *         or an empty array if everything is OK.
      */
     public function validation($data, $files) {
         $errors = parent::validation($data, $files);
@@ -147,7 +148,7 @@ class scheduler_booking_form extends moodleform
     }
 
     /**
-     * prepare_booking_data
+     * Build the form data of an appointment: the student note editor and a draft area holding its student files.
      *
      * @param appointment $appointment
      * @return stdClass
@@ -168,7 +169,7 @@ class scheduler_booking_form extends moodleform
     }
 
     /**
-     * save_booking_data
+     * Store the submitted student note and files in the appointment and save it.
      *
      * @param stdClass $formdata
      * @param appointment $appointment

@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Defines the mod_scheduler booking form added event.
+ * Defines the mod_scheduler booking added event.
  *
  * @package    mod_scheduler
  * @copyright  2014 Henning Bostelmann and others (see README.txt)
@@ -25,9 +25,10 @@
 namespace mod_scheduler\event;
 
 /**
- * The mod_scheduler booking form added event.
+ * The mod_scheduler booking added event.
  *
- * Indicates that a student has booked into a slot.
+ * Indicates that a student has booked into a slot. {@see \mod_scheduler\observer::booking_added()} adds the
+ * slot's individual bookers to its generated course group.
  *
  * @package    mod_scheduler
  * @copyright  2014 Henning Bostelmann and others (see README.txt)
@@ -36,7 +37,7 @@ namespace mod_scheduler\event;
 class booking_added extends slot_base
 {
     /**
-     * Create this event on a given scheduler.
+     * Create this event on a given slot.
      *
      * @param \mod_scheduler\model\slot $slot
      * @return \core\event\base

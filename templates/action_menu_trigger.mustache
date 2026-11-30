@@ -17,7 +17,9 @@
 {{!
     @template mod_scheduler/action_menu_trigger
 
-    Action menu trigger.
+    Action menu trigger. Copy of core/action_menu_trigger that renders its menu items through
+    the mod_scheduler partials; bs5, set by mod_scheduler_renderer::render_action_menu(),
+    switches the toggle to Bootstrap 5's data-bs-toggle. Keep in step with core/action_menu_trigger.
 
     Example context (json):
     {

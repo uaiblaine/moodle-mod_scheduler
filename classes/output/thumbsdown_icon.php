@@ -21,7 +21,9 @@ use core\output\renderer_base;
 use core\output\templatable;
 
 /**
- * Class thumbsdown_icon
+ * An icon rendered by the mod_scheduler/thumbsdown_icon template as a Font Awesome thumbs-down, whatever pix name it is given.
+ *
+ * The constructor and export methods are copies of {@see \core\output\pix_icon}'s.
  *
  * @package   mod_scheduler
  * @copyright 2025 Luca Bösch <luca.boesch@bfh.ch>

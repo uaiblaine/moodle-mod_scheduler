@@ -40,15 +40,17 @@ require_once(__DIR__ . '/../../../../lib/behat/behat_base.php');
 class behat_mod_scheduler extends behat_base
 {
     /**
-     * Adds a series of slots to the scheduler
+     * Adds one 45-minute slot through the "Add single slot" form.
+     *
+     * A "studentid[0]" row picks that student from the autocomplete; other rows are set as form fields.
      *
      * phpcs:disable
      * @Given /^I add a slot (\d+) days ahead at (\d+) in "(?P<activityname_string>(?:[^"]|\\")*)" scheduler and I fill the form with:$/
      * phpcs:enable
      *
-     * @param int $daysahead
-     * @param int $time
-     * @param string $activityname
+     * @param int $daysahead days from now
+     * @param int $time start time as hhmm, e.g. 1430 for 14:30
+     * @param string $activityname idnumber of the activity: the page is looked up by idnumber only
      * @param TableNode $fielddata
      */
     public function i_add_a_slot_days_ahead_at_in_scheduler_and_i_fill_the_form_with(
@@ -90,13 +92,16 @@ class behat_mod_scheduler extends behat_base
 
 
     /**
-     * Adds a series of slots to the scheduler
+     * Adds a series of 45-minute slots, one an hour from 01:00, through the "Add repeated slots" form.
+     *
+     * All slots fall on the one day $daysahead days from now; Saturday and Sunday are ticked so that
+     * day is never skipped.
      *
      * @Given /^I add (\d+) slots (\d+) days ahead in "(?P<activityname_string>(?:[^"]|\\")*)" scheduler and I fill the form with:$/
      *
      * @param int $slotcount
      * @param int $daysahead
-     * @param string $activityname
+     * @param string $activityname idnumber of the activity
      * @param TableNode $fielddata
      */
     public function i_add_slots_days_ahead_in_scheduler_and_i_fill_the_form_with(
@@ -134,6 +139,7 @@ class behat_mod_scheduler extends behat_base
      * Add the "upcoming events" block, globally on every page.
      *
      * This is useful as it provides an easy way of checking a user's calendar entries.
+     * The step creates the user globalmanager1 to do it and ends logged out.
      *
      * @Given /^I add the upcoming events block globally$/
      */
@@ -177,7 +183,7 @@ class behat_mod_scheduler extends behat_base
      * @Given /^I click on "([^"]*)" item in autocomplete list number (\d+)$/
      *
      * @param string $item
-     * @param int $listnumber
+     * @param int $listnumber position of the autocomplete on the page, counting from 1
      */
     public function i_click_on_item_in_the_nth_autocomplete_list($item, $listnumber) {
 

@@ -27,9 +27,7 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->dirroot . '/mod/scheduler/backup/moodle2/backup_scheduler_stepslib.php');
 
 /**
- * Scheduler backup task that provides all the settings and steps to perform one
- *
- * complete backup of the activity.
+ * Scheduler backup task that provides all the settings and steps to perform one complete backup of the activity.
  *
  * @copyright  2016 Henning Bostelmann and others (see README.txt)
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -55,7 +53,10 @@ class backup_scheduler_activity_task extends backup_activity_task
      * Code the transformations to perform in the activity in
      * order to get transportable (encoded) links
      *
+     * The tokens must match the rules of {@see restore_scheduler_activity_task::define_decode_rules()}.
+     *
      * @param string $content some HTML text that eventually contains URLs to the activity instance scripts
+     * @return string the content with those URLs encoded
      */
     public static function encode_content_links($content) {
         global $CFG;

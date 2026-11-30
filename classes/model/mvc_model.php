@@ -25,7 +25,7 @@
 namespace mod_scheduler\model;
 
 /**
- * A generic MVC model (currently rather empty!).
+ * A generic MVC model: the common base type of the scheduler's models, with no members of its own.
  *
  * @copyright  2014 Henning Bostelmann and others (see README.txt)
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later

@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * This file contains the definition for the renderable classes for the assignment
+ * Renderable classes of the scheduler module, drawn by {@see mod_scheduler_renderer}.
  *
  * @package    mod_scheduler
  * @copyright  2014 Henning Bostelmann and others (see README.txt)
@@ -80,7 +80,7 @@ class scheduler_slot_table implements renderable
      * @param slot $slotmodel the slot to be added
      * @param appointment $appointmentmodel the corresponding appointment
      * @param array $otherstudents any other students in the same slot
-     * @param bool $cancancel whether the user can canel the appointment
+     * @param bool $cancancel whether the user can cancel the appointment
      * @param bool $canedit whether the user can edit the slot/appointment
      * @param bool $canview whether the user can view the appointment
      */
@@ -160,7 +160,7 @@ class scheduler_student_list implements renderable
     /** @var scheduler the scheduler in whose context the list is */
     public $scheduler;
 
-    /** @var bool whether tho show the grades of the students */
+    /** @var bool whether to show the grades of the students */
     public $showgrades;
 
     /** @var bool whether to show students in an expandable list */
@@ -231,7 +231,7 @@ class scheduler_student_list implements renderable
      * Create a new student list.
      *
      * @param scheduler $scheduler the scheduler in whose context the list is
-     * @param bool $showgrades whether tho show grades of students
+     * @param bool $showgrades whether to show grades of students
      */
     public function __construct(scheduler $scheduler, $showgrades = true) {
         $this->scheduler = $scheduler;
@@ -296,7 +296,7 @@ class scheduler_slot_booker implements renderable
     }
 
     /**
-     * Contructs a slot booker.
+     * Constructs a slot booker.
      *
      * @param scheduler $scheduler the scheduler in which the booking takes place
      * @param int $studentid the student who books
@@ -399,7 +399,7 @@ class scheduler_command_bar implements renderable
     }
 
     /**
-     * Contructs a command bar
+     * Constructs a command bar
      */
     public function __construct() {
         // Nothing to add right now.
@@ -459,7 +459,7 @@ class scheduler_slot_manager implements renderable
     }
 
     /**
-     * Contructs a slot manager.
+     * Constructs a slot manager.
      *
      * @param scheduler $scheduler the scheduler in which the booking takes place
      * @param moodle_url $actionurl action URL for buttons
@@ -502,7 +502,7 @@ class scheduler_scheduling_list implements renderable
     /**
      * Add a line to the list.
      *
-     * @param string $pix icon to display next to the student's name
+     * @param string $pix HTML of the user or group picture shown before the name
      * @param string $name name of the student
      * @param array $extrafields content of extra data fields to be displayed
      * @param array $actions actions to be displayed in an action menu
@@ -518,7 +518,7 @@ class scheduler_scheduling_list implements renderable
     }
 
     /**
-     * Contructs a scheduling list.
+     * Constructs a scheduling list.
      *
      * @param scheduler $scheduler the scheduler in which the booking takes place
      * @param array $extraheaders headers for extra data fields
@@ -703,7 +703,7 @@ class scheduler_appointment_info implements renderable
      *
      * @param slot $slot the slot in question
      * @param appointment $appointment the appointment in question
-     * @param string $onstudentside whether the screen is shown to a student
+     * @param bool $onstudentside whether the screen is shown to a student
      * @return scheduler_appointment_info
      */
     public static function make_from_appointment(slot $slot, appointment $appointment, $onstudentside = true) {

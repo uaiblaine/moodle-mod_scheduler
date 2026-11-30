@@ -27,7 +27,7 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->dirroot . '/course/moodleform_mod.php');
 
 /**
- * Scheduler modedit form - overrides moodleform
+ * Scheduler activity settings form, shown by course/modedit.php.
  *
  * @package    mod_scheduler
  * @copyright  2011 Henning Bostelmann and others (see README.txt)
@@ -35,7 +35,7 @@ require_once($CFG->dirroot . '/course/moodleform_mod.php');
  */
 class mod_scheduler_mod_form extends moodleform_mod
 {
-    /** @var array */
+    /** @var array Options of the booking instructions editor, also used to save its files. */
     protected $editoroptions;
 
     /**
@@ -268,6 +268,8 @@ class mod_scheduler_mod_form extends moodleform_mod
             $defaultvalues['bookinginstructions_editor'] = $newvalues->bookinginstructions_editor;
         }
 
+        // The grade setting is stored in the scale column: maximum points when positive,
+        // minus the scale id when negative, 0 for no grading.
         if (array_key_exists('scale', $defaultvalues)) {
             $dgrade = $defaultvalues['scale'];
             $defaultvalues['grade'] = $dgrade;
@@ -283,7 +285,10 @@ class mod_scheduler_mod_form extends moodleform_mod
     }
 
     /**
-     * save_mod_data
+     * Saves the booking instructions and the files embedded in them.
+     *
+     * Called by scheduler_add_instance() and scheduler_update_instance() once the instance record
+     * and its module context exist.
      *
      * @param stdClass $data
      * @param context_module $context
@@ -339,14 +344,11 @@ class mod_scheduler_mod_form extends moodleform_mod
     }
 
     /**
-     * Retrieves visibility options for the scheduler.
+     * Options of the member visibility select.
      *
-     * This function returns an associative array of available visibility settings
-     * for the scheduler. The keys of the array are the visibility constants defined
-     * elsewhere, and the values are the respective language strings for those options.
+     * Same list as {@see scheduler_slotform_base::get_visibilities()}.
      *
-     * @return array An associative array where the keys are visibility constants
-     *               and the values are localized strings for the visibility modes.
+     * @return array SCHEDULER_VISIBILITY_* constant (lib.php) => localised label.
      * @throws coding_exception
      */
     private function get_visibilities(): array {

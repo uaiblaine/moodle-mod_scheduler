@@ -45,7 +45,7 @@ use mod_scheduler\model\scheduler;
 class external extends external_api
 {
     /**
-     * studentid parameters
+     * Describes the parameters of studentid().
      *
      * @return external_function_parameters
      */
@@ -58,13 +58,14 @@ class external extends external_api
     }
 
     /**
-     * Fetch the details of a user's data request.
+     * Search the scheduler's available students whose full name contains the query (case-insensitive).
      *
-     * @since Moodle 3.5
+     * Backs the student autocomplete of the slot form (mod_scheduler/studentid).
+     *
      * @param string $query The search query.
-     * @param string $scheduler The scheduler id.
-     * @param string $groupids The group ids.
-     * @return array
+     * @param int $scheduler The scheduler id.
+     * @param int|null $groupids Group id; currently ignored, every available student is searched.
+     * @return array List of ['id' => user id, 'fullname' => full name].
      * @throws required_capability_exception
      * @throws dml_exception
      * @throws invalid_parameter_exception
@@ -98,9 +99,8 @@ class external extends external_api
     }
 
     /**
-     * Parameter description for get_users().
+     * Describes the return value of studentid().
      *
-     * @since Moodle 3.5
      * @return external_description
      * @throws coding_exception
      */

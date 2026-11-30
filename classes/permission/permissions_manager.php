@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Base class for MVC controllers.
+ * Base class for permission checks.
  *
  * @package    mod_scheduler
  * @copyright  2019 Henning Bostelmann and others (see README.txt)
@@ -25,7 +25,9 @@
 namespace mod_scheduler\permission;
 
 /**
- * The base class for controllers.
+ * The base class for permission checks of one user in one context.
+ *
+ * Capability results are cached for the lifetime of the instance.
  *
  * @copyright  2019 Henning Bostelmann and others (see README.txt)
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -44,7 +46,7 @@ abstract class permissions_manager
     /**
      * permissions_manager constructor.
      *
-     * @param string $pluginname
+     * @param string $pluginname frankenstyle name whose capabilities are checked, e.g. 'mod_scheduler'
      * @param \context $context
      * @param int $userid
      */
@@ -58,10 +60,10 @@ abstract class permissions_manager
     }
 
     /**
-     * has_capability
+     * Whether the user holds a capability of the plugin in the context.
      *
-     * @param string $cap
-     * @return bool|mixed
+     * @param string $cap capability name without the plugin prefix, e.g. 'attend'
+     * @return bool
      */
     protected function has_capability($cap) {
         if (key_exists($cap, $this->caps)) {
@@ -75,9 +77,9 @@ abstract class permissions_manager
     }
 
     /**
-     * has_any_capability
+     * Whether the user holds at least one of the given capabilities.
      *
-     * @param array $caps
+     * @param array $caps capability names without the plugin prefix
      * @return bool
      */
     protected function has_any_capability(array $caps) {
@@ -91,7 +93,7 @@ abstract class permissions_manager
     }
 
     /**
-     * get_context
+     * The context the capabilities are checked in.
      *
      * @return \context
      */
@@ -100,7 +102,7 @@ abstract class permissions_manager
     }
 
     /**
-     * ensure
+     * Throw a nopermissions exception unless the condition holds.
      *
      * @param mixed $condition
      * @throws \moodle_exception

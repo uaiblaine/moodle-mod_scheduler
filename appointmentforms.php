@@ -30,7 +30,9 @@ use mod_scheduler\permission\scheduler_permissions;
 require_once($CFG->libdir . '/formslib.php');
 
 /**
- * Form to edit one appointment
+ * Teacher's form to edit one appointment: attendance, grade and notes.
+ *
+ * definition() reads the global $output, which view.php sets to the mod_scheduler renderer.
  *
  * @package    mod_scheduler
  * @copyright  2016 Henning Bostelmann and others (see README.txt)
@@ -44,12 +46,12 @@ class scheduler_editappointment_form extends moodleform
     protected $appointment;
 
     /**
-     * @var bool whether to distribute grade to all group members
+     * @var bool whether to offer copying the grade and notes to the slot's other appointments
      */
     protected $distribute;
 
     /**
-     * @var array permissions of the teacher
+     * @var scheduler_permissions permissions of the teacher
      */
     protected $permissions;
 
@@ -64,7 +66,8 @@ class scheduler_editappointment_form extends moodleform
      * @param appointment $appointment the appointment to edit
      * @param mixed $action the action attribute for the form
      * @param scheduler_permissions $permissions
-     * @param bool $distribute whether to distribute grades to all group members
+     * @param bool $distribute whether to offer the "Distribute to the whole group" checkbox, which copies the grade and
+     *        notes to the slot's other appointments ({@see \mod_scheduler\model\slot::distribute_appointment_data()})
      */
     public function __construct(appointment $appointment, $action, scheduler_permissions $permissions, $distribute) {
         $this->appointment = $appointment;
@@ -167,7 +170,7 @@ class scheduler_editappointment_form extends moodleform
      * @param array $data array of ("fieldname"=>value) of submitted data
      * @param array $files array of uploaded files "element_name"=>tmp_file_path
      * @return array of "element_name"=>"error_description" if there are errors,
-     *         or an empty array if everything is OK (true allowed for backwards compatibility too).
+     *         or an empty array if everything is OK.
      */
     public function validation($data, $files) {
         $errors = parent::validation($data, $files);

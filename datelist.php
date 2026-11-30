@@ -15,7 +15,9 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Shows a sortable list of appointments
+ * Shows a sortable list of the appointments in a teacher's slots, in this scheduler, this course or the whole site.
+ *
+ * Included by view.php for teachers, which sets up $scheduler, $context, $permissions and $output.
  *
  * @package    mod_scheduler
  * @copyright  2015 Henning Bostelmann and others (see README.txt)

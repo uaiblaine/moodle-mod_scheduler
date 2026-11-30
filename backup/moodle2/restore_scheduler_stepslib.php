@@ -33,11 +33,11 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
     /** @var bool Whether this is a duplication within the same course. */
     protected $isduplicate = false;
 
-    /** @var bool Whether slots may be copied without appointment data. */
+    /** @var bool Whether slots are restored without user data: a duplicate with "copyslotsonduplicate" on. */
     protected $copyslots = false;
 
     /**
-     * define_structure
+     * Define the paths to restore; slots also without user data when the activity is duplicated in its course.
      *
      * @return array
      */
@@ -77,9 +77,9 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
     }
 
     /**
-     * process_scheduler
+     * Restore the scheduler record and decide whether a duplicate copies its slots.
      *
-     * @param stdClass $data
+     * @param array $data
      */
     protected function process_scheduler($data) {
         global $DB;
@@ -108,6 +108,7 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
 
         if ($data->bookingrouping > 0) {
             if ($this->isduplicate) {
+                // A duplicate stays in its course and keeps the grouping id, which must exist there.
                 $DB->get_record(
                     'groupings',
                     ['id' => $data->bookingrouping, 'courseid' => $this->get_courseid()],
@@ -130,9 +131,10 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
     }
 
     /**
-     * process_scheduler_slot
+     * Restore one slot, or skip it and its appointments when neither user data nor a slot-copying duplicate asks for it.
      *
-     * @param stdClass $data
+     * @param array $data
+     * @return int|null self::SKIP_ALL_CHILDREN when the slot is skipped
      */
     protected function process_scheduler_slot($data) {
         global $CFG, $DB;
@@ -173,7 +175,7 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
         $newitemid = $DB->insert_record('scheduler_slots', $data);
         $this->set_mapping('scheduler_slot', $oldid, $newitemid, true);
 
-        // Create independent group for copied group slots when configured.
+        // A copied group slot gets a course group of its own when groups are created with the slot (groupcreation 1).
         if ($this->copyslots && !$userinfo && (int) $data->exclusivity !== 1) {
             $groupcreation = (int) $DB->get_field(
                 'scheduler',
@@ -197,9 +199,9 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
     }
 
     /**
-     * process_scheduler_appointment
+     * Restore one appointment (user data only).
      *
-     * @param stdClass $data
+     * @param array $data
      */
     protected function process_scheduler_appointment($data) {
         global $DB;
@@ -214,7 +216,7 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
 
         $data->studentid = $this->get_mappingid('user', $data->studentid);
 
-        // Backups made before group tracking do not contain this field.
+        // Backups made before group tracking lack this field: -1 marks the group as unknown, as the upgrade does.
         $bookinggroupid = (int) ($data->bookinggroupid ?? -1);
         if ($bookinggroupid > 0) {
             $data->bookinggroupid = $this->get_mappingid(
@@ -232,7 +234,7 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
     }
 
     /**
-     * after_execute
+     * Restore the file areas once the records and their id mappings exist.
      */
     protected function after_execute() {
         // Add scheduler related files.

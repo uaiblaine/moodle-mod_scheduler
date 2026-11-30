@@ -17,6 +17,8 @@
 /**
  * Export scheduler data to a file.
  *
+ * Included by view.php on the teacher side (what=export), which has set $scheduler, $course, $permissions and $output.
+ *
  * @package    mod_scheduler
  * @copyright  2016 Henning Bostelmann and others (see README.txt)
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later

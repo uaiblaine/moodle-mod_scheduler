@@ -17,7 +17,10 @@
 {{!
     @template mod_scheduler/action_menu_link
 
-    Action menu link. Enhanced to allow confirmation dialogues in action menu items.
+    Action menu link. Copy of core/action_menu_link that also prints the link id and the
+    link's component actions (core/actions binds them by id), so a confirm_action added by
+    scheduler_command_bar::action_menu_link() opens its dialogue. Keep in step with
+    core/action_menu_link.
 
     Example context (json):
     {

@@ -67,6 +67,11 @@ final class scheduler_test extends \advanced_testcase
      */
     protected $appointmentids;
 
+    /**
+     * Creates a scheduler with six slots: slots 0-3 have one booking each, slot 4 none and slot 5 two.
+     *
+     * $slotid is slot 5, the last one inserted.
+     */
     protected function setUp(): void {
         global $DB, $CFG;
 
@@ -103,9 +108,9 @@ final class scheduler_test extends \advanced_testcase
     }
 
     /**
-     * Create a student record and enrol him in a course.
+     * Creates a user enrolled as a student in a course.
      *
-     * @param int $courseid
+     * @param int $courseid Course id; 0 for the fixture course.
      * @return int user id
      */
     private function create_student($courseid = 0) {
@@ -134,7 +139,7 @@ final class scheduler_test extends \advanced_testcase
     }
 
     /**
-     * Test a scheduler instance
+     * Tests loading an instance by its course module id.
      *
      * @covers \mod_scheduler\model\scheduler::load_by_coursemodule_id
      */
@@ -158,7 +163,7 @@ final class scheduler_test extends \advanced_testcase
 
         $instance = scheduler::load_by_coursemodule_id($this->moduleid);
 
-        /* test slot retrieval */
+        // Slots come back in time order, so index 4 is the slot without bookings and index 5 the one with two.
 
         $slotcount = $instance->get_slot_count();
         $this->assertEquals(6, $slotcount);
@@ -218,7 +223,7 @@ final class scheduler_test extends \advanced_testcase
     }
 
     /**
-     * Test deleting a scheduler
+     * Deleting a scheduler removes its slots and leaves another instance's records alone.
      *
      * @covers \mod_scheduler\model\scheduler::load_by_id
      */
@@ -255,11 +260,12 @@ final class scheduler_test extends \advanced_testcase
     }
 
     /**
-     * Assert that slot times have certain values
-     * @param array $expected list of expected slots
-     * @param array $actual list of actual slots
-     * @param array $options expected attributes of slots
-     * @param string $message
+     * Assert that a list of slots holds exactly as many slots as expected, each at an expected start time.
+     *
+     * @param array $expected Indexes of the expected slots in $options['slottimes'].
+     * @param array $actual Slot objects returned by the model.
+     * @param array $options Generator options the slots were created from.
+     * @param string $message Label added to failure messages.
      */
     private function assert_slot_times($expected, $actual, $options, $message) {
         $this->assertEquals(count($expected), count($actual), "Slot count - $message");
@@ -274,15 +280,18 @@ final class scheduler_test extends \advanced_testcase
     }
 
     /**
-     * Check slots in the scheduler for certain patterns.
+     * Check which slots the scheduler's student queries return for a student.
+     *
+     * Each expectation is a list of slot indexes in $slotoptions['slottimes']; the last two are checked against
+     * {@see scheduler::get_slots_available_to_student()}.
      *
      * @param int $schedulerid id of the scheduler
-     * @param unknown $studentid
-     * @param array $slotoptions expected attributes of slots
+     * @param int $studentid Student id.
+     * @param array $slotoptions Generator options the slots were created from.
      * @param array $expattended which slots are expected to be "attended"
-     * @param array $expupcoming which slots are expected to be "upcoming"
-     * @param unknown $expavailable which slots are expected to be "available" (including already booked ones)
-     * @param unknown $expbookable  which slots are expected to be "bookable"
+     * @param array $expupcoming which slots are expected to be "upcoming" (booked, not attended)
+     * @param array $expavailable Slots open to the student, fully booked ones excluded.
+     * @param array $expbookable Slots open to the student, fully booked ones included.
      */
     private function check_timed_slots(
         $schedulerid,
@@ -456,6 +465,9 @@ final class scheduler_test extends \advanced_testcase
     /**
      * Assert the number of appointments for a student with certain properties.
      *
+     * Also checks get_students_for_scheduling(): the fixture course from create_data_for_bookable_appointments()
+     * has three students, and the given one is listed only while it can book without changing an existing booking.
+     *
      * @param int $expectedwithchangeables expected number of bookable appointments, including changeable ones
      * @param int $expectedwithoutchangeables expected number of bookable appointments, excluding changeable ones
      * @param int $schedid scheduler id
@@ -496,20 +508,18 @@ final class scheduler_test extends \advanced_testcase
     }
 
     /**
-     * Creates a scheduler with certain settings,
-     * having 10 appointments, from 1 hour in the future to 9 days, 1 hour in the future,
-     * and booking a given student into these slots - either unattended bookings ($bookedslots)
-     * or attended bookings ($attendedslots).
+     * Creates a scheduler in a new course with ten slots, one a day starting one hour from now, and books a student
+     * into some of them.
      *
-     * The scheduler is created in a new course, into which the given student is enrolled.
-     * Also, two other students (without any slot bookings) is created in the course.
+     * The student is enrolled in the new course together with two other students who book nothing.
      *
-     * @param int $schedulermode scheduler mode
+     * @param string $schedulermode Scheduler mode, 'oneonly' or 'onetime'.
      * @param int $maxbookings max number of bookings per student
-     * @param int $guardtime guard time
+     * @param int $guardtime Guard time in seconds.
      * @param int $studentid student to book into slots
-     * @param array $bookedslots slots to book the student in
-     * @param array $attendedslots slots which the student has attended
+     * @param array $bookedslots Indexes (0-9) of the slots the student booked and has not attended.
+     * @param array $attendedslots Indexes (0-9) of the slots the student booked and attended.
+     * @return int Scheduler id.
      */
     private function create_data_for_bookable_appointments(
         $schedulermode,
@@ -556,7 +566,7 @@ final class scheduler_test extends \advanced_testcase
     }
 
     /**
-     * Test the retrieveal routines for bookable appointments.
+     * Test the retrieval routines for bookable appointments.
      *
      * @coversNothing
      */
@@ -706,6 +716,7 @@ final class scheduler_test extends \advanced_testcase
         $generator = $this->getDataGenerator()->get_plugin_generator('mod_scheduler');
         $scheduler = $generator->create_instance(['course' => $course->id, 'visibility' => SCHEDULER_VISIBILITY_ANONYMOUS]);
         $teacher = $this->getDataGenerator()->create_user();
+        // The generator's create_slot() reads 'schedulerid' as a course module id.
         $generator->create_slot([
             'schedulerid' => $scheduler->cmid,
             'teacherid' => $teacher->id,

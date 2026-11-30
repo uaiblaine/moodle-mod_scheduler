@@ -45,11 +45,11 @@ require_once($CFG->dirroot . '/user/profile/lib.php');
  */
 abstract class scheduler_export_field
 {
-    /** @var mixed */
+    /** @var mixed renderer set through set_renderer(); the grade field formats grades with it */
     protected $renderer;
 
     /**
-     * set_renderer
+     * Set the renderer used to format values; export.php sets it on every selected field.
      *
      * @param mod_scheduler_renderer $renderer
      */
@@ -69,6 +69,11 @@ abstract class scheduler_export_field
 
     /**
      * Retrieve the unique id (a string) for this field
+     *
+     * The export form names the field's checkbox 'field-<id>', and get_header() reads the
+     * lang string 'field-<id>' unless a subclass overrides it.
+     *
+     * @return string the field id, e.g. 'starttime'
      */
     abstract public function get_id();
 
@@ -114,7 +119,7 @@ abstract class scheduler_export_field
     }
 
     /**
-     * Retrieves the numer of table columns used by this field (typically 1).
+     * Retrieves the number of table columns used by this field (typically 1).
      *
      * @param scheduler $scheduler the scheduler instance in question
      * @return int the number of columns used
@@ -154,7 +159,7 @@ abstract class scheduler_export_field
 
     /**
      * Retrieve the value of this field as an array.
-     * Needs to be overriden for multi-column fields only.
+     * Needs to be overridden for multi-column fields only.
      *
      * @param slot $slot the scheduler slot to get data from
      * @param mixed $appointment the appointment to evaluate (may be null for an empty slot)
@@ -493,12 +498,12 @@ class scheduler_student_field extends scheduler_export_field
     protected $idfield;
 
     /**
-     * scheduler_student_field constructor.
+     * Create an export field for one column of the student's user record.
      *
-     * @param int $id
-     * @param mixed $studfield
-     * @param int $typicalwidth
-     * @param bool $idfield
+     * @param string $id export field id, e.g. 'studentemail'
+     * @param mixed $studfield user record field to export, e.g. 'email', or 'fullname' for fullname()
+     * @param int $typicalwidth column width in characters; 0 uses the length of the form label
+     * @param bool $idfield whether this is a user identity field, offered only with moodle/site:viewuseridentity
      */
     public function __construct($id, $studfield, $typicalwidth = 0, $idfield = false) {
         $this->id = $id;
@@ -525,7 +530,7 @@ class scheduler_student_field extends scheduler_export_field
     }
 
     /**
-     * is_available
+     * Is the field available in this scheduler? Identity fields need moodle/site:viewuseridentity.
      *
      * @param scheduler $scheduler
      * @return bool
@@ -580,7 +585,7 @@ class scheduler_student_field extends scheduler_export_field
 }
 
 /**
- * Export field: A cutom profile field in the student record
+ * Export field: A custom profile field in the student record
  *
  * @package    mod_scheduler
  * @copyright  2017 Henning Bostelmann and others (see README.txt)
@@ -628,7 +633,8 @@ class scheduler_profile_field extends scheduler_export_field
     }
 
     /**
-     * is_available
+     * Is the field available in this scheduler? Follows the profile field's visibility setting for the
+     * current user; get_value() checks it again for each student.
      *
      * @param scheduler $scheduler
      * @return bool|mixed
@@ -823,7 +829,7 @@ class scheduler_appointmentnote_field extends scheduler_export_field
     }
 
     /**
-     * is_available
+     * Is the field available in this scheduler?
      *
      * @param scheduler $scheduler
      * @return bool
@@ -895,7 +901,7 @@ class scheduler_teachernote_field extends scheduler_export_field
     }
 
     /**
-     * is_available
+     * Is the field available in this scheduler?
      *
      * @param scheduler $scheduler
      * @return bool
@@ -967,7 +973,7 @@ class scheduler_studentnote_field extends scheduler_export_field
     }
 
     /**
-     * is_available
+     * Is the field available in this scheduler?
      *
      * @param scheduler $scheduler
      * @return bool
@@ -1039,7 +1045,7 @@ class scheduler_filecount_field extends scheduler_export_field
     }
 
     /**
-     * is_available
+     * Is the field available in this scheduler?
      *
      * @param scheduler $scheduler
      * @return bool
@@ -1091,7 +1097,7 @@ class scheduler_grade_field extends scheduler_export_field
     }
 
     /**
-     * is_available
+     * Is the field available in this scheduler?
      *
      * @param scheduler $scheduler
      * @return bool
@@ -1143,7 +1149,8 @@ class scheduler_groups_single_field extends scheduler_export_field
     }
 
     /**
-     * is_available
+     * Is the field available in this scheduler? Only when the course has groups in the activity's
+     * grouping (any group when the activity has no grouping).
      *
      * @param scheduler $scheduler
      * @return bool
@@ -1201,7 +1208,8 @@ class scheduler_groups_multi_field extends scheduler_export_field
     protected $coursegroups;
 
     /**
-     * scheduler_groups_multi_field constructor.
+     * Load the course groups that become this field's columns: those of the activity's grouping, or all
+     * groups when it has none.
      *
      * @param scheduler $scheduler
      */
@@ -1227,7 +1235,7 @@ class scheduler_groups_multi_field extends scheduler_export_field
     }
 
     /**
-     * is_available
+     * Is the field available in this scheduler?
      *
      * @param scheduler $scheduler
      * @return bool
@@ -1237,7 +1245,7 @@ class scheduler_groups_multi_field extends scheduler_export_field
     }
 
     /**
-     * Retrieves the numer of table columns used by this field (typically 1).
+     * Retrieves the number of table columns used by this field (typically 1).
      *
      * @param scheduler $scheduler the scheduler instance in question
      * @return int the number of columns used
@@ -1275,7 +1283,7 @@ class scheduler_groups_multi_field extends scheduler_export_field
 
     /**
      * Retrieve the value of this field as an array.
-     * Needs to be overriden for multi-column fields only.
+     * Needs to be overridden for multi-column fields only.
      *
      * @param slot $slot the scheduler slot to get data from
      * @param mixed $appointment the appointment to evaluate (may be null for an empty slot)
@@ -1307,22 +1315,23 @@ class scheduler_groups_multi_field extends scheduler_export_field
 abstract class scheduler_canvas
 {
     /**
-     * @var object format instructions for header
+     * @var mixed format instructions for header: a MoodleExcelFormat or MoodleODSFormat, or a format name
+     *      ('header') on the text-based canvases
      */
     public $formatheader;
 
     /**
-     * @var object format instructions for boldface text
+     * @var mixed format instructions for boldface text (same kinds as $formatheader)
      */
     public $formatbold;
 
     /**
-     * @var object format instructions for boldface italic text
+     * @var mixed format instructions for boldface italic text (same kinds as $formatheader)
      */
     public $formatboldit;
 
     /**
-     * @var object format instructions for text with line wrapping
+     * @var mixed format instructions for text with line wrapping (same kinds as $formatheader)
      */
     public $formatwrap;
 
@@ -1363,7 +1372,7 @@ abstract class scheduler_canvas
     abstract public function merge_cells($row, $fromcol, $tocol);
 
     /**
-     * Set the width of a particular column. (This will make sense only for certain outout formats,
+     * Set the width of a particular column. (This will make sense only for certain output formats,
      * it can be ignored otherwise.)
      *
      * @param int $col the affected column
@@ -1442,7 +1451,7 @@ class scheduler_excel_canvas extends scheduler_canvas
     }
 
     /**
-     * ensure_open_page
+     * Start an unnamed sheet unless one is open: scheduler_export::build() starts named pages only for one page per teacher.
      */
     private function ensure_open_page() {
         if (!$this->worksheet) {
@@ -1489,7 +1498,7 @@ class scheduler_excel_canvas extends scheduler_canvas
     }
 
     /**
-     * Set the width of a particular column. (This will make sense only for certain outout formats,
+     * Set the width of a particular column. (This will make sense only for certain output formats,
      * it can be ignored otherwise.)
      *
      * @param int $col the affected column
@@ -1554,7 +1563,7 @@ class scheduler_ods_canvas extends scheduler_canvas
     }
 
     /**
-     * ensure_open_page
+     * Start an unnamed sheet unless one is open: scheduler_export::build() starts named pages only for one page per teacher.
      */
     private function ensure_open_page() {
         if (!$this->worksheet) {
@@ -1601,7 +1610,7 @@ class scheduler_ods_canvas extends scheduler_canvas
     }
 
     /**
-     * Set the width of a particular column. (This will make sense only for certain outout formats,
+     * Set the width of a particular column. (This will make sense only for certain output formats,
      * it can be ignored otherwise.)
      *
      * @param int $col the affected column
@@ -1651,9 +1660,9 @@ abstract class scheduler_cached_text_canvas extends scheduler_canvas
     }
 
     /**
-     * get_col_count
+     * Number of columns on a page: one more than the highest column index written.
      *
-     * @param mixed $page
+     * @param mixed $page a page from $this->pages
      * @return int
      */
     protected function get_col_count($page) {
@@ -1670,9 +1679,9 @@ abstract class scheduler_cached_text_canvas extends scheduler_canvas
     }
 
     /**
-     * get_row_count
+     * Number of rows on a page, header row included: one more than the highest row index written.
      *
-     * @param mixed $page
+     * @param mixed $page a page from $this->pages
      * @return int
      */
     protected function get_row_count($page) {
@@ -1687,10 +1696,10 @@ abstract class scheduler_cached_text_canvas extends scheduler_canvas
     }
 
     /**
-     * compute_relative_widths
+     * Each column's share of the page's total column width, in whole percent (0 where no width was set).
      *
-     * @param mixed $page
-     * @return array
+     * @param mixed $page a page from $this->pages
+     * @return array percentages indexed by column number
      */
     protected function compute_relative_widths($page) {
         $cols = $this->get_col_count($page);
@@ -1769,7 +1778,7 @@ abstract class scheduler_cached_text_canvas extends scheduler_canvas
     }
 
     /**
-     * Set the width of a particular column. (This will make sense only for certain outout formats,
+     * Set the width of a particular column. (This will make sense only for certain output formats,
      * it can be ignored otherwise.)
      *
      * @param int $col the affected column
@@ -1790,10 +1799,10 @@ abstract class scheduler_cached_text_canvas extends scheduler_canvas
 class scheduler_html_canvas extends scheduler_cached_text_canvas
 {
     /**
-     * as_html
+     * Render every page as an HTML table.
      *
-     * @param mixed $rowcutoff
-     * @param bool $usetitle
+     * @param mixed $rowcutoff maximum number of rows per page, header row included; 0 for no limit
+     * @param bool $usetitle whether to print the export title as a heading
      * @return string
      */
     public function as_html($rowcutoff, $usetitle = true) {
@@ -1902,7 +1911,7 @@ class scheduler_csv_canvas extends scheduler_cached_text_canvas
     /**
      * scheduler_csv_canvas constructor.
      *
-     * @param mixed $delimiter
+     * @param mixed $delimiter separator name as csv_export_writer takes it: 'comma', 'colon', 'semicolon' or 'tab'
      */
     public function __construct($delimiter) {
         parent::__construct();
@@ -1972,7 +1981,7 @@ class scheduler_pdf_canvas extends scheduler_cached_text_canvas
     /**
      * scheduler_pdf_canvas constructor.
      *
-     * @param mixed $orientation
+     * @param mixed $orientation page orientation: 'P' for portrait or 'L' for landscape
      */
     public function __construct($orientation) {
         parent::__construct();
@@ -2076,7 +2085,7 @@ class scheduler_export
     protected $canvas;
 
     /**
-     * @var array a list of student ids to be filtered for
+     * @var array|null ids of the students whose appointments are exported; null exports every appointment
      */
     protected $studfilter = null;
 
@@ -2094,10 +2103,11 @@ class scheduler_export
      *
      * @param scheduler $scheduler the scheduler to export
      * @param array $fields the fields to include
-     * @param string $mode output mode
+     * @param string $mode output mode: 'onelineperslot', 'onelineperappointment' or 'appointmentsgrouped'
      * @param int $userid id of the teacher to export for, 0 if slots for all teachers are exported
-     * @param int $groupid the id of the group (of students) to export appointments for, 0 if none
-     * @param mixed $timerange
+     * @param int $groupid group id, 0 if none: only slots whose teacher is a member, and only appointments of
+     *        students who are members, are exported
+     * @param mixed $timerange 0 for all slots, 1 for slots starting in the future, 2 for past slots
      * @param bool $includeempty whether to include slots without appointments
      * @param bool $pageperteacher whether one page should be used for each teacher
      */
@@ -2140,7 +2150,7 @@ class scheduler_export
      * @param scheduler $scheduler the scheduler being exported
      * @param array $fields the fields to include
      * @param array $slots the slots to include
-     * @param string $mode output mode
+     * @param string $mode output mode, see build()
      * @param bool $includeempty whether to include slots without appointments
      */
     protected function build_page(scheduler $scheduler, array $fields, array $slots, $mode, $includeempty) {
@@ -2199,10 +2209,10 @@ class scheduler_export
      * Write a row of the export to the canvas
      * @param int $row row number on canvas
      * @param slot $slot the slot of the appointment to write
-     * @param appointment $appointment the appointment to write
+     * @param appointment|null $appointment the appointment to write, null for an empty slot
      * @param array $fields list of fields to include
      * @param bool $includeslotfields whether fields relating to slots, rather than appointments, should be included
-     * @param string $multiple whether the row represents multiple values (appointments)
+     * @param bool $multiple whether the row stands for several appointments; non-slot fields then read '(multiple)'
      */
     protected function write_row(
         $row,

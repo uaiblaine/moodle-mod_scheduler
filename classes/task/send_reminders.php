@@ -38,7 +38,7 @@ require_once(dirname(__FILE__) . '/../../mailtemplatelib.php');
 class send_reminders extends \core\task\scheduled_task
 {
     /**
-     * get_name
+     * Return the task's name shown to administrators.
      *
      * @return string
      */
@@ -47,7 +47,7 @@ class send_reminders extends \core\task\scheduled_task
     }
 
     /**
-     * execute
+     * Send the reminders that are due for slots that have not started yet, once per slot.
      */
     public function execute() {
 
@@ -60,10 +60,8 @@ class send_reminders extends \core\task\scheduled_task
         $slots = $DB->get_records_select('scheduler_slots', $select, [$date, $date], 'starttime');
 
         foreach ($slots as $slot) {
-            // Get teacher record.
             $teacher = $DB->get_record('user', ['id' => $slot->teacherid]);
 
-            // Get scheduler, slot and course.
             $scheduler = \mod_scheduler\model\scheduler::load_by_id($slot->schedulerid);
             $slotm = $scheduler->get_slot($slot->id);
             $course = $scheduler->get_courserec();

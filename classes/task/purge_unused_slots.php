@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Scheduled background task for sending automated appointment reminders
+ * Scheduled background task for deleting past slots that nobody booked
  *
  * @package    mod_scheduler
  * @copyright  2016 Henning Bostelmann and others (see README.txt)
@@ -25,7 +25,7 @@
 namespace mod_scheduler\task;
 
 /**
- * Scheduled background task for sending automated appointment reminders
+ * Scheduled background task for deleting past slots that nobody booked
  *
  * @package    mod_scheduler
  * @copyright  2016 Henning Bostelmann and others (see README.txt)
@@ -34,7 +34,7 @@ namespace mod_scheduler\task;
 class purge_unused_slots extends \core\task\scheduled_task
 {
     /**
-     * get_name
+     * Return the task's name shown to administrators.
      *
      * @return string
      */
@@ -43,7 +43,7 @@ class purge_unused_slots extends \core\task\scheduled_task
     }
 
     /**
-     * execute
+     * Run {@see \mod_scheduler\model\scheduler::free_late_unused_slots()}.
      */
     public function execute() {
         \mod_scheduler\model\scheduler::free_late_unused_slots();

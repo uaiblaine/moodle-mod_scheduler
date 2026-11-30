@@ -15,9 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Main file of the scheduler package.
- *
- * It lists all the instances of scheduler in a particular course.
+ * Course index page: lists the scheduler instances in a course.
  *
  * @package    mod_scheduler
  * @copyright  2011 Henning Bostelmann and others (see README.txt)
@@ -31,6 +29,7 @@ $id = required_param('id', PARAM_INT);   // Course id.
 
 $course = $DB->get_record('course', ['id' => $id], '*', MUST_EXIST);
 
+// Moodle 5.0 and later list a course's activities on the activity overview page; the code below serves older versions.
 if ($CFG->version > 2025041400) {
     \core_courseformat\activityoverviewbase::redirect_to_overview_page($id, 'scheduler');
 }

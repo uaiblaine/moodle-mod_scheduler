@@ -24,7 +24,10 @@ use core\url;
 use core_courseformat\local\overview\overviewitem;
 
 /**
- * Scheduler overview integration (for Moodle 5.1+)
+ * Scheduler columns of the course's activity overview page.
+ *
+ * Users who manage all appointments see how many students (or groups) still need to book; students see whether
+ * they have booked.
  *
  * @package   mod_scheduler
  * @copyright 2025 Luca Bösch <luca.boesch@bfh.ch>
@@ -83,9 +86,9 @@ class overview extends \core_courseformat\activityoverviewbase {
     }
 
     /**
-     * Retrieves an overview of submissions for the assignment.
+     * Count the students (or groups, with group scheduling) who still need to book, out of all who may book.
      *
-     * @return overviewitem|null An overview item c, or null if the user lacks the required capability.
+     * @return overviewitem|null An overview item, or null if the user cannot manage all appointments.
      */
     private function get_extra_open_appointments_overview(): ?overviewitem {
         global $USER;
@@ -107,6 +110,7 @@ class overview extends \core_courseformat\activityoverviewbase {
         $groupscheduling = $this->scheduler->is_group_scheduling_enabled();
         if (!$groupscheduling) {
             $openappointments = $this->scheduler->get_students_for_scheduling();
+            // With no available students at all, get_students_for_scheduling() returns the int 0 instead of an array.
             if (is_array($openappointments)) {
                 $openappointments = count($openappointments);
             }
@@ -163,7 +167,8 @@ class overview extends \core_courseformat\activityoverviewbase {
     /**
      * Retrieves the appointment status overview for the current user.
      *
-     * @return overviewitem|null The overview item, or null if the user does not have the required capabilities.
+     * @return overviewitem|null The overview item, or null unless the user can book (mod/scheduler:appoint) and cannot
+     *         manage the scheduler, both without the admin override.
      */
     private function get_extra_appointment_status_overview(): ?overviewitem {
         global $USER;

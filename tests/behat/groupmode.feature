@@ -143,7 +143,7 @@ Feature: Users can only see their own groups if the scheduler is in group mode
 
     # In the "My appointments" tab, the teacher should only see students to schedule from their groups,
     # i.e., groups A and B.
-    # Students outside any group should not be visible.
+    # Students outside these groups (Student 5 in group D, Student 6 in none) should not be visible.
     When I am on the "schedulerSep" Activity page
     And I follow "Overview"
     And I follow "My appointments"
@@ -216,7 +216,7 @@ Feature: Users can only see their own groups if the scheduler is in group mode
 
     # In the "My appointments" tab, the teacher should only see students to schedule from their groups,
     # i.e., group B (and C).
-    # Students in group 1 and outside any group should not be visible.
+    # Students in groups A and D, or in no group, should not be visible.
     When I am on the "schedulerSep" Activity page
     And I follow "Overview"
     And I follow "My appointments"

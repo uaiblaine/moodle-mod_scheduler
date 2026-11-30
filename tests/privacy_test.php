@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Data provider tests.
+ * Privacy provider tests.
  *
  * @package    mod_scheduler
  * @category   test
@@ -38,7 +38,7 @@ use core_privacy\local\request\writer;
 require_once($CFG->dirroot . '/mod/scheduler/locallib.php');
 
 /**
- * Data provider testcase class.
+ * Privacy provider testcase class.
  *
  * @group      mod_scheduler
  * @copyright  2018 Henning Bostelmann
@@ -52,7 +52,7 @@ final class privacy_test extends provider_testcase
     protected $moduleid;
 
     /**
-     * @var the module context used for testing
+     * @var \context_module the module context used for testing
      */
     protected $context;
 
@@ -67,17 +67,17 @@ final class privacy_test extends provider_testcase
     protected $schedulerid;
 
     /**
-     * @var int One of the slots used for testing
+     * @var int The last slot created, booked by both student1 and student2
      */
     protected $slotid;
 
     /**
-     * @var int first student used in testing - a student that has an appointment
+     * @var \stdClass first student used in testing - a student that has an appointment
      */
     protected $student1;
 
     /**
-     * @var int second student used in testing - a student that has an appointment
+     * @var \stdClass second student used in testing - a student that has an appointment
      */
     protected $student2;
 
@@ -87,7 +87,7 @@ final class privacy_test extends provider_testcase
     protected $allstudents;
 
     /**
-     * @var array all appointment ids involved in the scheduler
+     * @var array ids of the appointments in the slot $slotid
      */
     protected $appointmentids;
 
@@ -134,7 +134,7 @@ final class privacy_test extends provider_testcase
     }
 
     /**
-     * Asserts whether or not an appointment exists in a scheduler for a certian student.
+     * Asserts whether or not an appointment exists in a scheduler for a certain student.
      *
      * @param int $schedulerid the id of the scheduler to test
      * @param int $studentid the user id of the student to test
@@ -179,7 +179,7 @@ final class privacy_test extends provider_testcase
         provider::get_users_in_context($userlist);
 
         $expected = $this->allstudents;
-        $expected[] = 2; // The teacher involved.
+        $expected[] = 2; // The admin, the generator's default teacher of every slot.
         $actual = $userlist->get_userids();
         sort($expected);
         sort($actual);

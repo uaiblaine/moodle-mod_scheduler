@@ -17,7 +17,9 @@
 {{!
     @template mod_scheduler/action_menu
 
-    Action menu. Enhanced to allow confirmation dialogues in action menu items.
+    Action menu. Copy of core/action_menu that renders its items and trigger through the
+    mod_scheduler partials, so that a confirmation dialogue attached to a menu link works
+    (see mod_scheduler/action_menu_link). Keep in step with core/action_menu.
 
     Example context (json):
     {

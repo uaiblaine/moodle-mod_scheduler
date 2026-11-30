@@ -17,6 +17,8 @@
 /**
  * Statistics report for the scheduler
  *
+ * Included by view.php (what=viewstatistics) on the teacher side, in that file's scope.
+ *
  * @package    mod_scheduler
  * @copyright  2011 Henning Bostelmann and others (see README.txt)
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -25,11 +27,11 @@
 defined('MOODLE_INTERNAL') || die();
 
 /**
- * A function utility for sorting stat results.
+ * Compares two statistics table rows by their first cell (a user's full name), case-insensitively, for uasort().
  *
- * @param array $a
- * @param array $b
- * @return int
+ * @param array $a First table row.
+ * @param array $b Second table row.
+ * @return int Negative, zero or positive, as strcasecmp().
  */
 function byname($a, $b) {
     return strcasecmp($a[0], $b[0]);
@@ -137,7 +139,7 @@ switch ($subpage) {
 
         break;
     case 'studentbreakdown':
-        // Display the amount of time each student has received.
+        // Summed slot duration per student over all their appointments, attended or not.
 
         if (!empty($attendees)) {
             $table = new html_table();
@@ -176,7 +178,7 @@ switch ($subpage) {
         }
         break;
     case 'staffbreakdown':
-        // Display break down by member of staff.
+        // Summed slot duration per teacher; a slot counts once per booked student.
         $sql = "SELECT s.teacherid,
                        SUM(s.duration) as totaltime
                   FROM {scheduler_slots} s
@@ -208,7 +210,7 @@ switch ($subpage) {
         }
         break;
     case 'lengthbreakdown':
-        // Display by number of atendees to one member of staff.
+        // Number of booked start times per slot duration; slots of several teachers at one start time count once.
         $sql = '
             SELECT
             s.starttime,
@@ -254,7 +256,8 @@ switch ($subpage) {
         }
         break;
     case 'groupbreakdown':
-        // Display by number of atendees to one member of staff.
+        // Group size is the number of appointments at one start time, across all teachers; each size gets its
+        // number of occurrences and their summed duration.
         $sql = "
             SELECT
             s.starttime,

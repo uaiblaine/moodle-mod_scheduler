@@ -43,11 +43,11 @@ class scheduler_message_form extends moodleform
     protected $scheduler;
 
     /**
-     * Create a new messge form
+     * Create a new message form
      *
      * @param string $action
      * @param scheduler $scheduler scheduler in whose context the messages are sent
-     * @param object $customdata
+     * @param object $customdata Keys: 'recipients' (user records, required); 'subject' and 'body' (optional defaults).
      */
     public function __construct($action, scheduler $scheduler, $customdata = null) {
         $this->scheduler = $scheduler;
@@ -61,7 +61,7 @@ class scheduler_message_form extends moodleform
 
         $mform = $this->_form;
 
-        // Select users to sent the message to.
+        // Select users to send the message to.
         $checkboxes = [];
         $recipients = $this->_customdata['recipients'];
         foreach ($recipients as $recipient) {

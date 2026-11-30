@@ -15,7 +15,10 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * This page prints a particular instance of scheduler and handles top level interactions
+ * Entry page of a scheduler instance: includes the teacher or student screen for the 'what' action.
+ *
+ * The included scripts run in this file's scope and read the variables set here ($scheduler, $cm, $course,
+ * $context, $permissions, $output, $action, $subaction, $offset, $subpage).
  *
  * @package    mod_scheduler
  * @copyright  2014 Henning Bostelmann and others (see README.txt)
@@ -51,7 +54,7 @@ require_login($course->id, true, $cm);
 $context = context_module::instance($cm->id);
 $permissions = new \mod_scheduler\permission\scheduler_permissions($context, $USER->id);
 
-// Initialize $PAGE, compute blocks.
+// The teacher screens replace this URL with one carrying their action; the student screen keeps it.
 $PAGE->set_url('/mod/scheduler/view.php', ['id' => $cm->id]);
 
 $output = $PAGE->get_renderer('mod_scheduler');
@@ -72,7 +75,7 @@ if (
     $PAGE->add_body_class('limitedwidth');
 }
 
-// Print the page header.
+// Title and heading only: each included screen prints the header itself.
 
 $title = $course->shortname . ': ' . format_string($scheduler->name);
 $PAGE->set_title($title);
@@ -100,7 +103,7 @@ if ($isteacher) {
     // Student side.
     include($CFG->dirroot . '/mod/scheduler/studentview.php');
 } else {
-    // For guests.
+    // Guests, and anyone else with neither the teacher capabilities nor mod/scheduler:viewslots.
     echo $OUTPUT->header();
     echo $OUTPUT->box(get_string('guestscantdoanything', 'scheduler'), 'generalbox');
     echo $OUTPUT->footer($course);

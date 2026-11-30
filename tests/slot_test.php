@@ -33,7 +33,7 @@ global $CFG;
 require_once($CFG->dirroot . '/mod/scheduler/locallib.php');
 
 /**
- * Unit tests for the scheduler_slots class.
+ * Unit tests for the slot model, {@see \mod_scheduler\model\slot}.
  *
  * @group      mod_scheduler
  * @copyright  2014 Henning Bostelmann and others (see README.txt)
@@ -76,6 +76,9 @@ final class slot_test extends \advanced_testcase
      */
     protected $students;
 
+    /**
+     * Creates a scheduler with one slot, a day from now, booked by the three users in $students.
+     */
     protected function setUp(): void {
         global $DB, $CFG;
 
@@ -101,7 +104,7 @@ final class slot_test extends \advanced_testcase
         $this->schedulerid = $scheduler->id;
         $this->moduleid  = $coursemodule->id;
         $this->courseid  = $coursemodule->course;
-        $this->teacherid = 2;  // Admin user.
+        $this->teacherid = 2;  // Admin user, the generator's default slot teacher.
         $this->slotid = $DB->get_field('scheduler_slots', 'id', ['schedulerid' => $scheduler->id], MUST_EXIST);
         $this->appointmentids = array_keys($DB->get_records('scheduler_appointment', ['slotid' => $this->slotid]));
     }

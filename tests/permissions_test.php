@@ -98,6 +98,7 @@ final class permissions_test extends \advanced_testcase
      * - Three slots are created for different students
      * - There is one editing teacher, with default permissions, who is assigned to slot 1
      * - There is one nonediting teacher, with default permissions, who is assigned to slot 2
+     * - Slot 3 belongs to the site admin, the generator's default teacher
      * - There is one "administrator", a user with a custom role that allows only viewing, but not editing, the slots.
      */
     protected function setUp(): void {
@@ -170,13 +171,13 @@ final class permissions_test extends \advanced_testcase
         $this->assertTrue($p->teacher_can_see_slot($this->slots[1]));
         $this->assertFalse($p->teacher_can_see_slot($this->slots[2]));
 
-        // Adminstrator sees all slots.
+        // Administrator sees all slots.
         $p = new scheduler_permissions($this->context, $this->administ);
         $this->assertTrue($p->teacher_can_see_slot($this->slots[0]));
         $this->assertTrue($p->teacher_can_see_slot($this->slots[1]));
         $this->assertTrue($p->teacher_can_see_slot($this->slots[2]));
 
-        // Student don't ever see the teacher side of things.
+        // Students never see the teacher side of things.
         $p = new scheduler_permissions($this->context, $this->students[1]);
         $this->assertFalse($p->teacher_can_see_slot($this->slots[0]));
         $this->assertFalse($p->teacher_can_see_slot($this->slots[1]));
@@ -202,7 +203,7 @@ final class permissions_test extends \advanced_testcase
         $this->assertTrue($p->can_edit_slot($this->slots[1]));
         $this->assertFalse($p->can_edit_slot($this->slots[2]));
 
-        // Adminstrator cannot edit any slots.
+        // Administrator cannot edit any slots.
         $p = new scheduler_permissions($this->context, $this->administ);
         $this->assertFalse($p->can_edit_slot($this->slots[0]));
         $this->assertFalse($p->can_edit_slot($this->slots[1]));
@@ -228,7 +229,7 @@ final class permissions_test extends \advanced_testcase
         $p = new scheduler_permissions($this->context, $this->nonedteacher);
         $this->assertTrue($p->can_edit_own_slots());
 
-        // Adminstrator and student cannot edit any slots.
+        // Administrator and student cannot edit any slots.
         $p = new scheduler_permissions($this->context, $this->administ);
         $this->assertFalse($p->can_edit_own_slots());
         $p = new scheduler_permissions($this->context, $this->students[1]);
@@ -236,7 +237,7 @@ final class permissions_test extends \advanced_testcase
     }
 
     /**
-     * Tests whether slots can be edited.
+     * Tests whether all slots can be edited.
      *
      * @coversNothing
      */
@@ -246,7 +247,7 @@ final class permissions_test extends \advanced_testcase
         $p = new scheduler_permissions($this->context, $this->edteacher);
         $this->assertTrue($p->can_edit_all_slots());
 
-        // Nonediting teacher, adminstrator and student cannot edit all slots.
+        // Nonediting teacher, administrator and student cannot edit all slots.
         $p = new scheduler_permissions($this->context, $this->nonedteacher);
         $this->assertFalse($p->can_edit_all_slots());
         $p = new scheduler_permissions($this->context, $this->administ);
@@ -256,7 +257,7 @@ final class permissions_test extends \advanced_testcase
     }
 
     /**
-     * Tests whether appointments can be seen.
+     * Tests whether all slots can be seen.
      *
      * @coversNothing
      */
@@ -286,7 +287,7 @@ final class permissions_test extends \advanced_testcase
      */
     public function test_can_see_appointment(): void {
 
-        // Editing teacher can all appointments.
+        // Editing teacher can see all appointments.
         $p = new scheduler_permissions($this->context, $this->edteacher);
         $this->assertTrue($p->can_see_appointment($this->appts[0]));
         $this->assertTrue($p->can_see_appointment($this->appts[1]));

@@ -17,6 +17,8 @@
 /**
  * Prints the screen that displays a single student to a teacher.
  *
+ * Included by view.php (what=viewstudent) on the teacher side, in that file's scope.
+ *
  * @package    mod_scheduler
  * @copyright  2016 Henning Bostelmann and others (see README.txt)
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later

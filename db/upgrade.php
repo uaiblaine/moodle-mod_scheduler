@@ -58,7 +58,10 @@ function scheduler_migrate_groupmode($sid) {
 /**
  * Migrate event type settings to new 4.1 conventions
  *
- * @param string $prefix The prefix
+ * Shortens the eventtype of the scheduler's calendar events from '<prefix>:<slotid>:<courseid>' to
+ * '<prefix>:<slotid>', so that large slot ids fit the 20 characters of {event}.eventtype.
+ *
+ * @param string $prefix event type prefix, 'SSstu' or 'SSsup'
  * @throws dml_exception
  */
 function scheduler_migrate_eventtype($prefix) {

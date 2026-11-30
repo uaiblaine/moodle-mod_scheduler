@@ -15,7 +15,9 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Process ajax requests
+ * AJAX endpoint of the teacher's slot table: saves the "seen" (attended) flag of one appointment.
+ *
+ * Called by the mod_scheduler/saveseen AMD module.
  *
  * @package    mod_scheduler
  * @copyright  2014 Henning Bostelmann and others (see README.txt)
@@ -47,6 +49,7 @@ $return = 'OK';
 switch ($action) {
     case 'saveseen':
         $appid = required_param('appointmentid', PARAM_INT);
+        // The slot is loaded with this scheduler's id (MUST_EXIST), so an appointment of another activity is refused.
         [$slot, $app] = $scheduler->get_slot_appointment($appid);
         $newseen = required_param('seen', PARAM_BOOL);
 

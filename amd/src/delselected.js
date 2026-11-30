@@ -14,7 +14,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * TODO describe module delselected
+ * Points the "delete selected slots" link of the teacher's slot table at the ticked slots.
  *
  * @module     mod_scheduler/delselected
  * @copyright  2024 ISB Bayern
@@ -31,7 +31,8 @@ export const SELECTORS = {
 
 /**
  * Add event listener to the delete link.
- * @param {*} baseurl
+ *
+ * @param {String} baseurl URL of the deleteslots action; the selected slot ids are appended as "&items=1,2,3".
  */
 export const init = (baseurl) => {
     let link = document.querySelector(SELECTORS.DELACTION);
@@ -43,10 +44,10 @@ export const init = (baseurl) => {
 };
 
 /**
- * Copy the selected boxes into an input parameter of the respective form
+ * Set the link's href to the base URL plus the comma-separated ids of the ticked slot checkboxes.
  *
- * @param {String} link
- * @param {String} baseurl
+ * @param {HTMLElement} link The delete link.
+ * @param {String} baseurl URL of the deleteslots action.
  */
 export const collectSelection = (link, baseurl) => {
     let sellist = '';
