@@ -18,6 +18,7 @@ namespace mod_scheduler\courseformat;
 
 use mod_scheduler\model\scheduler;
 use mod_scheduler\permission\permissions_manager;
+use mod_scheduler\permission\scheduler_permissions;
 use core\output\action_link;
 use core\output\local\properties\button;
 use core\output\local\properties\text_align;
@@ -108,14 +109,19 @@ class overview extends \core_courseformat\activityoverviewbase {
             $buttonclass = "btn btn-outline-secondary";
         }
 
+        // In separate groups without accessallgroups, only the students and groups of the user's own groups count.
+        $permissions = new scheduler_permissions($this->cm->context, (int) $USER->id);
+        $restriction = $permissions->get_group_restriction();
+
         $groupscheduling = $this->scheduler->is_group_scheduling_enabled();
         if (!$groupscheduling) {
-            $openappointments = $this->scheduler->get_students_for_scheduling();
+            $groups = $restriction ?? '';
+            $openappointments = $this->scheduler->get_students_for_scheduling($groups);
             // With no available students at all, get_students_for_scheduling() returns the int 0 instead of an array.
             if (is_array($openappointments)) {
                 $openappointments = count($openappointments);
             }
-            $total = count($this->scheduler->get_available_students());
+            $total = count($this->scheduler->get_available_students($groups));
 
             $content = new action_link(
                 url: new url(
@@ -135,8 +141,11 @@ class overview extends \core_courseformat\activityoverviewbase {
                 attributes: ['class' => $buttonclass],
             );
         } else {
-            $openappointments = count($this->scheduler->get_groups_for_scheduling());
-            $total = count($this->scheduler->get_available_groups());
+            $ingroups = fn(array $groups) => $restriction === null
+                ? $groups
+                : array_intersect_key($groups, array_flip($restriction));
+            $openappointments = count($ingroups($this->scheduler->get_groups_for_scheduling()));
+            $total = count($ingroups($this->scheduler->get_available_groups()));
 
             $content = new action_link(
                 url: new url(

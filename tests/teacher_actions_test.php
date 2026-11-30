@@ -340,6 +340,47 @@ final class teacher_actions_test extends \advanced_testcase {
     }
 
     /**
+     * L3a: a slot saved with a booking group gives the group's id only to the students who are members of it; the
+     * others are booked as themselves, since members of the group may cancel the group's bookings.
+     */
+    public function test_save_slot_group_id_only_for_members(): void {
+        global $DB;
+        $gen = $this->getDataGenerator();
+        $group = $gen->create_group(['courseid' => $this->course->id]);
+        $gen->create_group_member(['groupid' => $group->id, 'userid' => $this->teacher->id]);
+        $gen->create_group_member(['groupid' => $group->id, 'userid' => $this->student->id]);
+        $this->setUser($this->teacher);
+        $editor = fn() => ['text' => '', 'format' => FORMAT_HTML, 'itemid' => file_get_unused_draft_itemid()];
+        $data = (object) [
+            'starttime' => time() + 2 * DAYSECS,
+            'duration' => 15,
+            'exclusivityenable' => 1,
+            'exclusivity' => 3,
+            'teacherid' => $this->teacher->id,
+            'appointmentlocation' => '',
+            'visibility' => $this->scheduler->visibility,
+            'meetingurl' => '',
+            'hideuntil' => time(),
+            'emaildate' => 0,
+            'notes_editor' => $editor(),
+            'bookinggroupid' => $group->id,
+            'appointment_repeats' => 2,
+            'deletestudent' => [0, 0],
+            'appointid' => [0, 0],
+            'studentid' => [$this->student->id, $this->student2->id],
+            'grade' => [-1, -1],
+            'appointmentnote_editor' => [$editor(), $editor()],
+            'teachernote_editor' => [$editor(), $editor()],
+        ];
+        $url = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
+        $slot = (new \scheduler_editslot_form($url, $this->scheduler, $this->scheduler->get_cm(), ''))->save_slot(0, $data);
+
+        $groupids = $DB->get_records_menu('scheduler_appointment', ['slotid' => $slot->id], '', 'studentid, bookinggroupid');
+        $this->assertSame((int) $group->id, (int) $groupids[$this->student->id], 'the member carries the group');
+        $this->assertSame(0, (int) $groupids[$this->student2->id], 'a student outside the group does not');
+    }
+
+    /**
      * deleteall: refused without manageallappointments; the editing teacher deletes every slot.
      */
     public function test_deleteall(): void {

@@ -26,6 +26,7 @@ defined('MOODLE_INTERNAL') || die();
 
 use mod_scheduler\course_group_helper;
 use mod_scheduler\local\teacher\rules;
+use mod_scheduler\local\teacher\session_size;
 use mod_scheduler\model\scheduler;
 use mod_scheduler\model\slot;
 use mod_scheduler\permission\permissions_manager;
@@ -127,7 +128,8 @@ abstract class scheduler_slotform_base extends moodleform
         $canschedule = permissions_manager::holds('mod/scheduler:canscheduletootherteachers', $context, (int) $USER->id);
         if ($canschedule) {
             $teachername = s($this->scheduler->get_teacher_name());
-            $teachers = $this->scheduler->get_available_teachers();
+            // The list the save accepts ({@see rules::resolve_slot_teacher()}).
+            $teachers = rules::for_current_user($this->scheduler)->get_assignable_teachers();
             $teachersmenu = [];
             if ($teachers) {
                 foreach ($teachers as $teacher) {
@@ -701,7 +703,10 @@ class scheduler_editslot_form extends scheduler_slotform_base
                 } else {
                     $app = $slot->create_appointment();
                     $app->studentid = $studentids[$i];
-                    $app->bookinggroupid = $bookinggroupid;
+                    // Only a member books as part of the group: classes/local/booking.php lets the group's members
+                    // cancel the booking, so a student outside the group must not carry its id.
+                    $app->bookinggroupid = ($bookinggroupid && groups_is_member($bookinggroupid, $studentids[$i]))
+                        ? $bookinggroupid : 0;
                     $app->timecreated = time();
                     $app->save();
                 }
@@ -932,6 +937,19 @@ class scheduler_addsession_form extends scheduler_slotform_base {
         // Break must be nonnegative.
         if ($data['break'] < 0) {
             $errors['breakgroup'] = get_string('breaknotnegative', 'scheduler');
+        }
+
+        // The session may not create more slots than one request is allowed.
+        if (!isset($errors['rangeend']) && !isset($errors['timerange']) && !isset($errors['breakgroup'])) {
+            $toomany = session_size::error_for($data);
+            if ($toomany !== null) {
+                $errors['rangeend'] = $toomany;
+            }
+        }
+
+        // Exclusivity, when enabled, is at least one student, as in the slot form.
+        if (!empty($data['exclusivityenable']) && ($data['exclusivity'] ?? 0) <= 0) {
+            $errors['exclusivitygroup'] = get_string('exclusivitypositive', 'scheduler');
         }
 
         // Conflicts are checked slot by slot when the session is created, see scheduler_action_doaddsession().

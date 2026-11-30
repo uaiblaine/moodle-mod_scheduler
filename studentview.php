@@ -32,15 +32,14 @@ $appointgroup = optional_param('appointgroup', -1, PARAM_INT);
 
 $PAGE->set_docs_path('mod/scheduler/studentview');
 
-$urlparas = [
-        'id' => $scheduler->cmid,
-        'sesskey' => sesskey(),
-];
+$urlparas = ['id' => $scheduler->cmid];
 if ($appointgroup >= 0) {
     $urlparas['appointgroup'] = $appointgroup;
 }
 
-$actionurl = new moodle_url('/mod/scheduler/view.php', $urlparas);
+// Navigation (the group menu, paging) uses the clean URL; only the links that perform an action carry the key.
+$viewurl = new moodle_url('/mod/scheduler/view.php', $urlparas);
+$actionurl = new moodle_url($viewurl, ['sesskey' => sesskey()]);
 
 
 // General permissions check.
@@ -68,15 +67,14 @@ require_once($CFG->dirroot . '/mod/scheduler/studentview.controller.php');
 echo $output->header();
 
 
-$showowngrades = $scheduler->uses_grades();
+// The student's own grades, unless the gradebook hides them from the student.
+$showowngrades = $scheduler->can_view_grade_of((int) $USER->id, (int) $USER->id);
 // Print total grade (if any).
 if ($showowngrades) {
     $totalgrade = $scheduler->get_user_grade($USER->id);
     $gradebookinfo = $scheduler->get_gradebook_info($USER->id);
 
-    $showowngrades = $gradebookinfo === null || !$gradebookinfo->hidden;
-
-    if ($gradebookinfo && !$gradebookinfo->hidden && ($totalgrade || $gradebookinfo->overridden)) {
+    if ($gradebookinfo && ($totalgrade || $gradebookinfo->overridden)) {
         $grademsg = '';
         if ($gradebookinfo->overridden) {
             $grademsg = html_writer::tag(
@@ -99,11 +97,11 @@ if ($scheduler->is_group_scheduling_enabled()) {
     }
 
     foreach ($mygroupsforscheduling as $group) {
-        $groupchoice[$group->id] = $group->name;
+        $groupchoice[$group->id] = format_string($group->name, true, ['context' => $context]);
     }
 
     $select = $output->single_select(
-        $actionurl,
+        $viewurl,
         'appointgroup',
         $groupchoice,
         $appointgroup,
@@ -132,7 +130,7 @@ if ($scheduler->has_booking_ended()) {
 $pastslots = $scheduler->get_attended_slots_for_student($USER->id);
 
 if (count($pastslots) > 0) {
-    $slottable = new scheduler_slot_table($scheduler, $showowngrades || $scheduler->is_group_scheduling_enabled());
+    $slottable = new scheduler_slot_table($scheduler, $showowngrades);
     foreach ($pastslots as $pastslot) {
         $appointment = $pastslot->get_student_appointment($USER->id);
 
@@ -167,7 +165,7 @@ if (count($pastslots) > 0) {
 $upcomingslots = $scheduler->get_upcoming_slots_for_student($USER->id);
 
 if (count($upcomingslots) > 0) {
-    $slottable = new scheduler_slot_table($scheduler, $showowngrades || $scheduler->is_group_scheduling_enabled(), $actionurl);
+    $slottable = new scheduler_slot_table($scheduler, $showowngrades, $actionurl);
     foreach ($upcomingslots as $slot) {
         $appointment = $slot->get_student_appointment($USER->id);
 
@@ -304,12 +302,12 @@ if (!$canseefull && $bookablecnt == 0) {
     }
 
     if ($total > $pagesize) {
-        echo $output->paging_bar($total, $offset, $pagesize, $actionurl, 'offset');
+        echo $output->paging_bar($total, $offset, $pagesize, $viewurl, 'offset');
     }
 
     echo $output->render($booker);
     if ($total > $pagesize) {
-        echo $output->paging_bar($total, $offset, $pagesize, $actionurl, 'offset');
+        echo $output->paging_bar($total, $offset, $pagesize, $viewurl, 'offset');
     }
 }
 

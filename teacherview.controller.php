@@ -26,6 +26,7 @@ defined('MOODLE_INTERNAL') || die();
 
 use mod_scheduler\local\booking;
 use mod_scheduler\local\teacher\rules;
+use mod_scheduler\local\teacher\session_size;
 use mod_scheduler\model\scheduler;
 use mod_scheduler\permission\scheduler_permissions;
 
@@ -43,6 +44,11 @@ function scheduler_action_doaddsession($scheduler, $formdata, moodle_url $return
     $rules = rules::for_current_user($scheduler);
     $rules->require_can_add_slots();
     $data->teacherid = $rules->resolve_slot_teacher($data->teacherid ?? 0);
+    // The same limit as the form's: a request posted without the form is refused before the first insert.
+    session_size::require_within_limit($data);
+    if (!empty($data->exclusivityenable) && ($data->exclusivity ?? 0) <= 0) {
+        throw new moodle_exception('exclusivitypositive', 'scheduler');
+    }
 
     $fordays = 0;
     if ($data->rangeend > 0) {
@@ -199,6 +205,34 @@ function scheduler_action_doaddsession($scheduler, $formdata, moodle_url $return
 }
 
 /**
+ * Build the invitation message a teacher sends to one student.
+ *
+ * The HTML body is cleaned for every format: the readers are not trusted to receive the sender's script.
+ *
+ * @param \mod_scheduler\model\scheduler $scheduler
+ * @param stdClass $userfrom sender
+ * @param int $userto recipient id
+ * @param string $subject
+ * @param string $rawmessage editor text
+ * @param int $format editor format
+ * @return \core\message\message
+ */
+function scheduler_build_invitation($scheduler, $userfrom, $userto, $subject, $rawmessage, $format) {
+    $message = new \core\message\message();
+    $message->component = 'mod_scheduler';
+    $message->name = 'invitation';
+    $message->userfrom = $userfrom;
+    $message->userto = $userto;
+    $message->subject = $subject;
+    $message->fullmessage = format_text_email($rawmessage, $format);
+    $message->fullmessageformat = FORMAT_PLAIN;
+    $message->fullmessagehtml = format_text($rawmessage, $format, ['context' => $scheduler->get_context()]);
+    $message->courseid = $scheduler->courseid;
+    $message->notification = '1';
+    return $message;
+}
+
+/**
  * Send a message (confirmed action) after filling the message form
  *
  * @param \mod_scheduler\model\scheduler $scheduler
@@ -219,32 +253,17 @@ function scheduler_action_dosendmessage($scheduler, $formdata, $returnurl) {
         $recipients[$USER->id] = 1;
     }
 
-    $rawmessage = $data->body['text'];
-    $format = $data->body['format'];
-    $textmessage = format_text_email($rawmessage, $format);
-    $htmlmessage = null;
-    if ($format == FORMAT_HTML) {
-        $htmlmessage = $rawmessage;
-    }
-
     $cnt = 0;
     foreach ($recipients as $recipientid => $value) {
         if ($value) {
-            $message = new \core\message\message();
-            $message->component = 'mod_scheduler';
-            $message->name = 'invitation';
-            $message->userfrom = $USER;
-            $message->userto = $recipientid;
-            $message->subject = $data->subject;
-            $message->fullmessage = $textmessage;
-            $message->fullmessageformat = FORMAT_PLAIN;
-            if ($htmlmessage) {
-                $message->fullmessagehtml = $htmlmessage;
-            }
-
-            $message->notification = '1';
-
-            message_send($message);
+            message_send(scheduler_build_invitation(
+                $scheduler,
+                $USER,
+                $recipientid,
+                $data->subject,
+                $data->body['text'],
+                $data->body['format']
+            ));
             $cnt++;
         }
     }
@@ -479,18 +498,23 @@ function scheduler_teacher_action(
         /************************************ Toggling to single student ******************************************/
         case 'forbidgroup':
             $slotid = required_param('slotid', PARAM_INT);
-            $slot = $scheduler->get_slot($slotid);
-            rules::for_current_user($scheduler)->require_forbidgroup_allowed($slot);
 
-            $slot->exclusivity = 1;
-            $slot->save();
+            // The bookings are counted and the exclusivity written under the booking lock, on the slot read inside it.
+            booking::with_lock($scheduler, function () use ($scheduler, $slotid) {
+                $slot = $scheduler->get_slot($slotid);
+                rules::for_current_user($scheduler)->require_forbidgroup_allowed($slot);
+
+                $slot->exclusivity = 1;
+                $slot->save();
+            });
             redirect($viewurl);
             break;
 
         /************************************ Deleting all slots ***************************************************/
         case 'deleteall':
             $permissions->ensure($permissions->can_edit_all_slots());
-            $slots = $scheduler->get_all_slots();
+            // Only the slots the user's list shows: in separate groups, those of teachers in the user's groups.
+            $slots = array_filter($scheduler->get_all_slots(), fn($slot) => $permissions->slot_in_scope($slot));
             scheduler_action_delete_slots($slots, $action, $viewurl);
             break;
         /************************************ Deleting unused slots *************************************************/
@@ -502,7 +526,10 @@ function scheduler_teacher_action(
         /************************************ Deleting unused slots (all teachers) ************************************/
         case 'deleteallunused':
             $permissions->ensure($permissions->can_edit_all_slots());
-            $slots = $scheduler->get_slots_without_appointment();
+            $slots = array_filter(
+                $scheduler->get_slots_without_appointment(),
+                fn($slot) => $permissions->slot_in_scope($slot)
+            );
             scheduler_action_delete_slots($slots, $action, $viewurl);
             break;
         /************************************ Deleting current teacher's slots ***************************************/

@@ -86,7 +86,7 @@ class scheduler_editappointment_form extends moodleform
      */
     protected function definition() {
 
-        global $output;
+        global $output, $USER;
 
         $mform = $this->_form;
         $scheduler = $this->appointment->get_scheduler();
@@ -105,7 +105,7 @@ class scheduler_editappointment_form extends moodleform
                 $gradechoices = $output->grading_choices($scheduler);
                 $mform->addElement('select', 'grade', get_string('grade', 'scheduler'), $gradechoices);
                 $candistribute = true;
-            } else {
+            } else if ($scheduler->can_view_grade_of((int) $this->appointment->studentid, (int) $USER->id)) {
                 $gradetext = $output->format_grade($scheduler, $this->appointment->grade);
                 $mform->addElement('static', 'gradedisplay', get_string('grade', 'scheduler'), $gradetext);
             }

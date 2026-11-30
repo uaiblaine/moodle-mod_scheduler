@@ -77,7 +77,12 @@ class overview {
         if (!permissions_manager::holds('mod/scheduler:canseeotherteachersbooking', $context, (int) $USER->id)) {
             return 0;
         }
-        return max(0, $teacherid);
+        $teacherid = max(0, $teacherid);
+        // A teacher outside the viewer's groups is an unknown teacher: the viewer's own rows.
+        if ($teacherid && !(new scheduler_permissions($context, (int) $USER->id))->teacher_in_scope($teacherid)) {
+            return 0;
+        }
+        return $teacherid;
     }
 
     /**

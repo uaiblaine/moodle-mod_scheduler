@@ -499,6 +499,22 @@ final class booking_lock_test extends \advanced_testcase {
     }
 
     /**
+     * L3b: making a slot single-student reads the bookings and writes the exclusivity under the lock; with the lock
+     * refused nothing is written.
+     */
+    public function test_forbidgroup_action_takes_the_lock(): void {
+        global $DB;
+
+        $teacher = $this->teacher_side();
+        $DB->set_field('scheduler_slots', 'exclusivity', 0, ['id' => $this->slotid]);
+        $this->assert_door_takes_the_lock(
+            fn() => $this->act($teacher, 'forbidgroup', ['slotid' => $this->slotid]),
+            fn() => (int) $DB->get_field('scheduler_slots', 'exclusivity', ['id' => $this->slotid]),
+            0
+        );
+    }
+
+    /**
      * Deleting every slot of the activity takes the lock.
      */
     public function test_deleteall_action_takes_the_lock(): void {

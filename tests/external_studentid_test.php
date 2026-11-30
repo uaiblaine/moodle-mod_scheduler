@@ -237,15 +237,28 @@ final class external_studentid_test extends \advanced_testcase {
     }
 
     /**
-     * A posted group the teacher may not schedule narrows to nobody: its members never leak.
+     * In separate groups, a posted group outside the teacher's groups gets the answer of a group of another course,
+     * so its members never leak and no group of the course is told apart from a foreign one; the teacher's own
+     * group narrows the answer to its members.
      */
-    public function test_posted_group_outside_the_teachers_groups_yields_nobody(): void {
+    public function test_posted_group_outside_the_teachers_groups_is_refused_as_foreign(): void {
         global $DB;
 
         $DB->set_field('course_modules', 'groupmode', SEPARATEGROUPS, ['id' => $this->scheduler->cmid]);
         $this->setUser($this->teacher);
 
-        $this->assertEquals([], $this->ids($this->call((int) $this->scheduler->id, (int) $this->groupb->id)));
+        $this->assert_refused($this->call((int) $this->scheduler->id, (int) $this->groupb->id), 'invalidgroupid');
+        $this->assertEquals(
+            [(int) $this->studenta->id],
+            $this->ids($this->call((int) $this->scheduler->id, (int) $this->groupa->id))
+        );
+
+        // Control: the same post is accepted outside separate groups, where nothing bounds the teacher.
+        $DB->set_field('course_modules', 'groupmode', VISIBLEGROUPS, ['id' => $this->scheduler->cmid]);
+        $this->assertEquals(
+            [(int) $this->studentb->id],
+            $this->ids($this->call((int) $this->scheduler->id, (int) $this->groupb->id))
+        );
     }
 
     /**

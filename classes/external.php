@@ -60,13 +60,14 @@ class external extends external_api {
      * pages ask: the caller edits at least their own slots of this scheduler. The context comes from the
      * scheduler row. The students are those {@see rules::get_schedulable_students()} lists, the same list the
      * slot form's save accepts; a posted group only narrows that list to its members, and must be a group of
-     * the scheduler's course.
+     * the scheduler's course and, in separate groups without accessallgroups, one of the caller's groups.
      *
      * @param string $query The search query.
      * @param int $scheduler The scheduler id.
      * @param int|null $groupids One group id to narrow the search to, 0 or null for no narrowing.
      * @return array List of ['id' => user id, 'fullname' => full name].
-     * @throws \moodle_exception nopermissions when the caller may not edit slots, invalidgroupid for a foreign group
+     * @throws \moodle_exception nopermissions when the caller may not edit slots, invalidgroupid for a foreign group or
+     *         one outside the caller's groups
      * @throws \dml_exception
      * @throws \invalid_parameter_exception
      * @throws \restricted_context_exception
@@ -96,6 +97,11 @@ class external extends external_api {
         if ($groupid > 0) {
             $group = groups_get_group($groupid);
             if (!$group || (int) $group->courseid !== (int) $scheduler->get_courseid()) {
+                throw new \moodle_exception('invalidgroupid', 'error');
+            }
+            // A group outside the caller's groups gets the answer of a foreign group, so no group is told apart.
+            $restriction = $permissions->get_group_restriction();
+            if ($restriction !== null && !in_array($groupid, $restriction, true)) {
                 throw new \moodle_exception('invalidgroupid', 'error');
             }
             $candidates = array_intersect_key($candidates, groups_get_members($groupid, 'u.id'));

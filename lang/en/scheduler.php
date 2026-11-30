@@ -259,6 +259,7 @@ $string['excelformat'] = 'Excel';
 $string['exclusive'] = 'Exclusive';
 $string['exclusivity'] = 'Exclusivity';
 $string['exclusivitypositive'] = 'The number of students per slot needs to be 1 or more.';
+$string['toomanyslots'] = 'This would add {$a->count} slots; at most {$a->max} can be added at once. Choose a shorter date range or longer slots.';
 $string['exclusivityoverload'] = 'The slot has {$a} appointed students, more than allowed by this setting.';
 $string['explaingeneralconfig'] = 'These options can only be setup at site level and will apply to all schedulers of this Moodle installation.';
 $string['export'] = 'Export';

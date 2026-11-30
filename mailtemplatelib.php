@@ -64,11 +64,12 @@ class scheduler_messenger
      * Gets the content of an e-mail from language strings.
      *
      * Reads the string email_<template>_<format>. Parameter names are lower-cased first, so
-     * 'COURSE_SHORT' fills {$a->course_short}.
+     * 'COURSE_SHORT' fills {$a->course_short}. Values are plain text; the 'html' format escapes
+     * each of them, since names and titles may hold '&' or '<' and the string is markup.
      *
      * @param string $template Template name, e.g. 'applied' for the email_applied_* strings.
      * @param string $format the mail format ('subject', 'html' or 'plain')
-     * @param array $parameters Placeholder name => value.
+     * @param array $parameters Placeholder name => plain-text value.
      * @param string $module module to use language strings from
      * @param string $lang language to use
      * @return string The string with its placeholders filled.
@@ -76,7 +77,7 @@ class scheduler_messenger
     public static function compile_mail_template($template, $format, $parameters, $module = 'scheduler', $lang = null) {
         $params = [];
         foreach ($parameters as $key => $value) {
-            $params[strtolower($key)] = $value;
+            $params[strtolower($key)] = $format === 'html' ? s($value) : $value;
         }
 
         $mailstr = get_string_manager()->get_string("email_{$template}_{$format}", $module, $params, $lang);
@@ -129,8 +130,8 @@ class scheduler_messenger
         ];
 
         if ($course) {
-            $defaultvars['COURSE_SHORT'] = format_string($course->shortname);
-            $defaultvars['COURSE'] = format_string($course->fullname);
+            $defaultvars['COURSE_SHORT'] = format_string($course->shortname, true, ['escape' => false]);
+            $defaultvars['COURSE'] = format_string($course->fullname, true, ['escape' => false]);
             $defaultvars['COURSE_URL'] = $CFG->wwwroot . '/course/view.php?id=' . $course->id;
         }
 
@@ -188,7 +189,7 @@ class scheduler_messenger
         $vars = [];
 
         if ($scheduler) {
-            $vars['MODULE']     = format_string($scheduler->name);
+            $vars['MODULE']     = format_string($scheduler->name, true, ['escape' => false]);
             $vars['STAFFROLE']  = $scheduler->get_teacher_name();
             $vars['SCHEDULER_URL'] = $CFG->wwwroot . '/mod/scheduler/view.php?id=' . $scheduler->cmid;
         }
@@ -197,7 +198,7 @@ class scheduler_messenger
             $vars['DATE']     = userdate($slot->starttime, get_string('strftimedate'), $tz);
             $vars['TIME']     = userdate($slot->starttime, get_string('strftimetime'), $tz);
             $vars['ENDTIME']  = userdate($slot->endtime, get_string('strftimetime'), $tz);
-            $vars['LOCATION'] = format_string($slot->appointmentlocation);
+            $vars['LOCATION'] = format_string($slot->appointmentlocation, true, ['escape' => false]);
         }
 
         if ($teacher) {

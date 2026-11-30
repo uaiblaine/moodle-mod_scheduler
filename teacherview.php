@@ -61,7 +61,7 @@ function scheduler_print_schedulebox(scheduler $scheduler, rules $rules, $studen
 
         $url = new moodle_url(
             '/mod/scheduler/view.php',
-            ['id' => $scheduler->cmid, 'slotid' => $slot->id, 'sesskey' => sesskey()]
+            ['id' => $scheduler->cmid, 'slotid' => $slot->id]
         );
         if ($groupid) {
             $url->param('what', 'schedulegroup');
@@ -411,6 +411,8 @@ if ($action == 'sendmessage') {
 
 // Print top tabs.
 
+// Links that perform an action carry the session key; navigation (paging, screens that only show a form) is built
+// from the clean view URL, so a copied or shared address never holds the key.
 $actionurl = new moodle_url($viewurl, ['sesskey' => sesskey()]);
 
 $inactive = [];
@@ -436,7 +438,7 @@ if ($groupmode) {
         $a->groupmode = get_string($groupmode == VISIBLEGROUPS ? 'groupsvisible' : 'groupsseparate');
         $groupnames = [];
         foreach ($groupsthatcanseeme as $id => $group) {
-            $groupnames[] = $group->name;
+            $groupnames[] = format_string($group->name, true, ['context' => $context]);
         }
 
         $a->grouplist = implode(', ', $groupnames);
@@ -487,8 +489,8 @@ $commandbar = new scheduler_command_bar();
 $commandbar->title = get_string('actions', 'scheduler');
 
 $addbuttons = [];
-$addbuttons[] = $commandbar->action_menu_link(new moodle_url($actionurl, ['what' => 'addsession']), 'addsession', 't/add');
-$addbuttons[] = $commandbar->action_menu_link(new moodle_url($actionurl, ['what' => 'addslot']), 'addsingleslot', 't/add');
+$addbuttons[] = $commandbar->action_menu_link(new moodle_url($viewurl, ['what' => 'addsession']), 'addsession', 't/add');
+$addbuttons[] = $commandbar->action_menu_link(new moodle_url($viewurl, ['what' => 'addslot']), 'addsingleslot', 't/add');
 $commandbar->add_group(get_string('addcommands', 'scheduler'), $addbuttons);
 
 // If slots already exist, also show delete buttons.
@@ -573,7 +575,7 @@ if ($slots) {
     echo $output->render($slotman);
 
     if ($sqlcount > $pagesize) {
-        echo $output->paging_bar($sqlcount, $offset, $pagesize, $actionurl, 'offset');
+        echo $output->paging_bar($sqlcount, $offset, $pagesize, $viewurl, 'offset');
     }
 
     // Instruction for teacher to click Seen box after appointment.
@@ -615,7 +617,7 @@ if ($students === 0) {
     if (count($reminderstudents) > 0) {
         $studids = implode(',', array_keys($reminderstudents));
 
-        $messageurl = new moodle_url($actionurl, ['what' => 'sendmessage', 'recipients' => $studids]);
+        $messageurl = new moodle_url($viewurl, ['what' => 'sendmessage', 'recipients' => $studids]);
         $invitationurl = new moodle_url($messageurl, ['template' => 'invite']);
         $reminderurl = new moodle_url($messageurl, ['template' => 'invitereminder']);
 
@@ -646,7 +648,7 @@ if ($students === 0) {
         $name = $output->user_profile_link($scheduler, $student);
         $actions = [];
         $actions[] = new action_menu_link_secondary(
-            new moodle_url($actionurl, ['what' => 'schedule', 'studentid' => $student->id]),
+            new moodle_url($viewurl, ['what' => 'schedule', 'studentid' => $student->id]),
             new pix_icon('e/insert_date', '', 'moodle'),
             get_string('scheduleinslot', 'scheduler')
         );
@@ -694,7 +696,7 @@ if ($students === 0) {
 
                 if (!$scheduler->has_slots_booked_for_group($group->id, false, $scheduler->schedulermode == 'onetime')) {
                     $picture = print_group_picture($group, $course->id, false, true, true);
-                    $name = $group->name;
+                    $name = format_string($group->name, true, ['context' => $context]);
                     $groupmembers = [];
                     foreach ($members as $member) {
                         $groupmembers[] = fullname($member);
@@ -703,7 +705,7 @@ if ($students === 0) {
                     $name .= ' [' . implode(', ', $groupmembers) . ']';
                     $actions = [];
                     $actions[] = new action_menu_link_secondary(
-                        new moodle_url($actionurl, ['what' => 'schedulegroup', 'groupid' => $group->id]),
+                        new moodle_url($viewurl, ['what' => 'schedulegroup', 'groupid' => $group->id]),
                         new pix_icon('e/insert_date', '', 'moodle'),
                         get_string('scheduleinslot', 'scheduler')
                     );

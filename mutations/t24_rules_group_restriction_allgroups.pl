@@ -1,2 +1,2 @@
 # A holder of accessallgroups is restricted like anyone else.
-s~ \|\| \$this->has\('moodle/site:accessallgroups'\)\) \{\n            return null;~) {\n            return null;~s;
+s~groups_get_activity_groupmode\(\$cm\) != SEPARATEGROUPS\n            \|\| self::holds\('moodle/site:accessallgroups', \$this->context, \(int\) \$this->userid\)\n~groups_get_activity_groupmode(\$cm) != SEPARATEGROUPS\n~s;

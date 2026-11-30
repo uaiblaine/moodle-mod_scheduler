@@ -99,6 +99,8 @@ if (count($pages) > 1) {
 }
 
 $totalgradeinfo = new scheduler_totalgrade_info($scheduler, $scheduler->get_gradebook_info($appointment->studentid));
+// A student who reached this screen for their own appointment is not shown a grade the gradebook hides from them.
+$showgrades = $scheduler->can_view_grade_of((int) $appointment->studentid, (int) $USER->id);
 
 if ($subpage == 'thisappointment') {
     $ai = scheduler_appointment_info::make_for_teacher($slot, $appointment);
@@ -106,14 +108,14 @@ if ($subpage == 'thisappointment') {
 
     $mform->display();
 
-    if ($scheduler->uses_grades()) {
+    if ($showgrades) {
         echo $output->render($totalgradeinfo);
     }
 } else if ($subpage == 'otherappointments') {
     // Print table of other appointments of the same student.
 
     $studenturl = new moodle_url($taburl, ['page' => 'thisappointment']);
-    $table = new scheduler_slot_table($scheduler, true, $studenturl);
+    $table = new scheduler_slot_table($scheduler, $showgrades, $studenturl);
     $table->showattended = true;
     $table->showteachernotes = true;
     $table->showeditlink = true;
@@ -125,7 +127,7 @@ if ($subpage == 'thisappointment') {
 
     echo $output->render($table);
 
-    if ($scheduler->uses_grades()) {
+    if ($showgrades) {
         $totalgradeinfo->showtotalgrade = true;
         $totalgradeinfo->totalgrade = $scheduler->get_user_grade($appointment->studentid);
         echo $output->render($totalgradeinfo);
@@ -161,7 +163,13 @@ if ($subpage == 'thisappointment') {
         $others = new scheduler_student_list($scheduler, $scheduler->uses_grades());
         foreach ($slot->get_appointments() as $otherappointment) {
             $own = (int) $otherappointment->studentid === (int) $USER->id;
-            $others->add_student($otherappointment, $own, false, $own || $showothergrades);
+            if ($own) {
+                $showgrade = $showgrades;
+            } else {
+                $showgrade = $showothergrades
+                    && !($scheduler->get_gradebook_info($otherappointment->studentid)?->hidden ?? false);
+            }
+            $others->add_student($otherappointment, $own, false, $showgrade);
         }
         echo $output->render($others);
     }
