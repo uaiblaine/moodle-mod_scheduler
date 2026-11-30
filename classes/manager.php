@@ -122,7 +122,9 @@ class manager {
         array $groupids = [],
         ?int $optionid = null,
     ): int {
-        if (!has_capability('mod/scheduler:manage', $this->context)) {
+        global $USER;
+
+        if (!\mod_scheduler\permission\permissions_manager::holds('mod/scheduler:manage', $this->context, (int) $USER->id)) {
             return 0;
         }
 

@@ -49,14 +49,17 @@ $return = 'OK';
 switch ($action) {
     case 'saveseen':
         $appid = required_param('appointmentid', PARAM_INT);
-        // The slot is loaded with this scheduler's id (MUST_EXIST), so an appointment of another activity is refused.
-        [$slot, $app] = $scheduler->get_slot_appointment($appid);
         $newseen = required_param('seen', PARAM_BOOL);
 
-        $permissions->ensure($permissions->can_edit_attended($app));
+        // Under the booking lock, so a student's cancellation or edit decides on the flag this writes or not at all.
+        \mod_scheduler\local\booking::with_lock($scheduler, function () use ($scheduler, $permissions, $appid, $newseen) {
+            // The slot is loaded with this scheduler's id (MUST_EXIST), so an appointment of another activity is refused.
+            [$slot, $app] = $scheduler->get_slot_appointment($appid);
+            $permissions->ensure($permissions->can_edit_attended($app));
 
-        $app->attended = $newseen;
-        $slot->save();
+            $app->attended = $newseen;
+            $slot->save();
+        });
 
         break;
 }

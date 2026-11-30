@@ -355,14 +355,20 @@ function scheduler_reset_userdata($data) {
         foreach ($schedulers as $srec) {
             $scheduler = scheduler::load_by_id($srec->id);
 
+            // Appointments are removed under the booking lock, as a teacher's removal is.
+            \mod_scheduler\local\booking::with_lock($scheduler, function () use ($scheduler, $data) {
+                if (!empty($data->reset_scheduler_slots)) {
+                    $scheduler->delete_all_slots();
+                } else if (!empty($data->reset_scheduler_appointments)) {
+                    foreach ($scheduler->get_all_slots() as $slot) {
+                        $slot->delete_all_appointments();
+                    }
+                }
+            });
+
             if (!empty($data->reset_scheduler_slots)) {
-                $scheduler->delete_all_slots();
                 $status[] = ['component' => $componentstr, 'item' => get_string('resetslots', 'scheduler'), 'error' => false];
             } else if (!empty($data->reset_scheduler_appointments)) {
-                foreach ($scheduler->get_all_slots() as $slot) {
-                    $slot->delete_all_appointments();
-                }
-
                 $status[] = [
                     'component' => $componentstr,
                     'item' => get_string('resetappointments', 'scheduler'),
@@ -558,7 +564,102 @@ function scheduler_get_file_areas($course, $cm, $context) {
 }
 
 /**
+ * Whether a user may read the note files of a slot.
+ *
+ * Staff of the activity read every slot note. A student reads the note of a slot they booked, or of one the
+ * slot list shows them ({@see \mod_scheduler\model\scheduler::is_slot_visible_to_student()}): hidden slots,
+ * slots past the guard time and, in group mode, slots of teachers outside the student's groups stay closed.
+ *
+ * @param scheduler $scheduler
+ * @param \mod_scheduler\model\slot $slot
+ * @param int $userid
+ * @return bool
+ */
+function scheduler_can_see_slotnote(scheduler $scheduler, \mod_scheduler\model\slot $slot, int $userid): bool {
+    $context = $scheduler->get_context();
+    $staffcaps = [
+        'mod/scheduler:attend',
+        'mod/scheduler:manage',
+        'mod/scheduler:manageallappointments',
+        'mod/scheduler:canseeotherteachersbooking',
+    ];
+    if (\mod_scheduler\permission\permissions_manager::holds_any($staffcaps, $context, $userid)) {
+        return true;
+    }
+
+    return \mod_scheduler\permission\permissions_manager::holds('mod/scheduler:appoint', $context, $userid)
+        && $scheduler->is_slot_visible_to_student($slot, $userid);
+}
+
+/**
+ * The capabilities of which a user needs one to read any file of the activity.
+ *
+ * @return string[]
+ */
+function scheduler_file_capabilities(): array {
+    return [
+        'mod/scheduler:appoint',
+        'mod/scheduler:attend',
+        'mod/scheduler:canseeotherteachersbooking',
+        'mod/scheduler:manageallappointments',
+    ];
+}
+
+/**
+ * Whether a user may read the files of one item of a file area: the one rule of the file browser
+ * ({@see scheduler_get_file_info()}) and the pluginfile callback ({@see scheduler_pluginfile_resolve()}).
+ *
+ * The item must belong to the activity: a slot or appointment of another activity is refused.
+ *
+ * @param scheduler $scheduler
+ * @param string $filearea
+ * @param int $itemid the slot id (slotnote), the appointment id (appointmentnote, teachernote, studentfiles) or 0
+ * @param int $userid
+ * @return bool
+ */
+function scheduler_can_read_file(scheduler $scheduler, string $filearea, int $itemid, int $userid): bool {
+    $context = $scheduler->get_context();
+    if (!\mod_scheduler\permission\permissions_manager::holds_any(scheduler_file_capabilities(), $context, $userid)) {
+        return false;
+    }
+
+    $permissions = new \mod_scheduler\permission\scheduler_permissions($context, $userid);
+    try {
+        switch ($filearea) {
+            case 'bookinginstructions':
+                return $itemid === 0;
+            case 'slotnote':
+                return scheduler_can_see_slotnote($scheduler, $scheduler->get_slot($itemid), $userid);
+            case 'appointmentnote':
+            case 'studentfiles':
+                $used = $filearea === 'appointmentnote' ? $scheduler->uses_appointmentnotes() : $scheduler->uses_studentfiles();
+                if (!$used) {
+                    return false;
+                }
+
+                [, $app] = $scheduler->get_slot_appointment($itemid);
+                return $app && $permissions->can_see_appointment($app);
+            case 'teachernote':
+                if (!$scheduler->uses_teachernotes()) {
+                    return false;
+                }
+
+                [$slot, $app] = $scheduler->get_slot_appointment($itemid);
+                return $app && $permissions->teacher_can_see_slot($slot);
+            default:
+                return false;
+        }
+    } catch (moodle_exception $e) {
+        // Typically a slot or appointment that is not one of this activity's.
+        return false;
+    }
+}
+
+/**
  * File browsing support for scheduler module.
+ *
+ * Each file is returned only to a user who may see the slot or appointment it belongs to, by the same rules as
+ * {@see scheduler_pluginfile_resolve()}.
  *
  * @param file_browser $browser
  * @param array $areas
@@ -577,17 +678,7 @@ function scheduler_get_file_info($browser, $areas, $course, $cm, $context, $file
 
     // Note: 'intro' area is handled in file_browser automatically.
 
-    if (
-        !has_any_capability(
-            [
-                'mod/scheduler:appoint',
-                'mod/scheduler:attend',
-                'mod/scheduler:viewotherteachersbooking',
-                'mod/scheduler:manageallappointments',
-            ],
-            $context
-        )
-    ) {
+    if (!\mod_scheduler\permission\permissions_manager::holds_any(scheduler_file_capabilities(), $context, (int) $USER->id)) {
         return null;
     }
 
@@ -606,31 +697,19 @@ function scheduler_get_file_info($browser, $areas, $course, $cm, $context, $file
         $scheduler = scheduler::load_by_coursemodule_id($cm->id);
         $permissions = new \mod_scheduler\permission\scheduler_permissions($context, $USER->id);
 
+        if (!scheduler_can_read_file($scheduler, $filearea, (int) $itemid, (int) $USER->id)) {
+            return null;
+        }
+
+        $canwrite = false;
         if ($filearea === 'bookinginstructions') {
-            $cansee = true;
             $canwrite = has_capability('moodle/course:manageactivities', $context);
             $name = get_string('bookinginstructions', 'scheduler');
         } else if ($filearea === 'slotnote') {
-            $slot = $scheduler->get_slot($itemid);
-            $cansee = true;
-            $canwrite = $permissions->can_edit_slot($slot);
+            $canwrite = $permissions->can_edit_slot($scheduler->get_slot($itemid));
             $name = get_string('slot', 'scheduler') . ' ' . $itemid;
-        } else if ($filearea === 'appointmentnote') {
-            if (!$scheduler->uses_appointmentnotes()) {
-                return null;
-            }
-
-            [$slot, $app] = $scheduler->get_slot_appointment($itemid);
-            $cansee = $permissions->can_see_appointment($app);
-            $canwrite = $permissions->can_edit_notes($app);
-            $name = get_string('appointment', 'scheduler') . ' ' . $itemid;
-        } else if ($filearea === 'teachernote') {
-            if (!$scheduler->uses_teachernotes()) {
-                return null;
-            }
-
-            [$slot, $app] = $scheduler->get_slot_appointment($itemid);
-            $cansee = $permissions->teacher_can_see_slot($slot);
+        } else {
+            [, $app] = $scheduler->get_slot_appointment($itemid);
             $canwrite = $permissions->can_edit_notes($app);
             $name = get_string('appointment', 'scheduler') . ' ' . $itemid;
         }
@@ -647,6 +726,62 @@ function scheduler_get_file_info($browser, $areas, $course, $cm, $context, $file
     } catch (Exception $e) {
         return null;
     }
+}
+
+/**
+ * Whether a file of an area is always sent as an attachment.
+ *
+ * Files students upload ('studentfiles') are any type, so they are never rendered in the site's origin, whatever
+ * the request asks; the other areas hold files of staff-authored editor fields and keep the requested mode.
+ *
+ * @param string $filearea
+ * @param bool $requested the forcedownload the request asked for
+ * @return bool
+ */
+function scheduler_pluginfile_forcedownload(string $filearea, bool $requested): bool {
+    return $filearea === 'studentfiles' || $requested;
+}
+
+/**
+ * Find a file the current user may read, applying every access rule of {@see scheduler_pluginfile()}.
+ *
+ * @param stdClass $course course object
+ * @param stdClass $cm course module object
+ * @param context $context context object
+ * @param string $filearea file area
+ * @param array $args the item id, then the path of the file
+ * @return stored_file|null null if the file does not exist or may not be read
+ */
+function scheduler_pluginfile_resolve($course, $cm, $context, $filearea, array $args): ?stored_file {
+    global $USER;
+
+    if ($context->contextlevel != CONTEXT_MODULE) {
+        return null;
+    }
+
+    require_course_login($course, true, $cm);
+
+    $entryid = (int) array_shift($args);
+    $relativepath = implode('/', $args);
+
+    try {
+        $scheduler = scheduler::load_by_coursemodule_id($cm->id);
+    } catch (dml_missing_record_exception $e) {
+        return null;
+    }
+
+    if (!scheduler_can_read_file($scheduler, (string) $filearea, $entryid, (int) $USER->id)) {
+        return null;
+    }
+
+    $fullpath = "/$context->id/mod_scheduler/$filearea/$entryid/$relativepath";
+
+    $file = get_file_storage()->get_file_by_hash(sha1($fullpath));
+    if (!$file || $file->is_directory()) {
+        return null;
+    }
+
+    return $file;
 }
 
 /**
@@ -672,86 +807,12 @@ function scheduler_pluginfile(
     $forcedownload,
     array $options = []
 ) {
-    global $CFG, $DB, $USER;
-
-    if ($context->contextlevel != CONTEXT_MODULE) {
+    $file = scheduler_pluginfile_resolve($course, $cm, $context, $filearea, $args);
+    if (!$file) {
         return false;
     }
 
-    require_course_login($course, true, $cm);
-    if (!has_any_capability(['mod/scheduler:appoint', 'mod/scheduler:attend'], $context)) {
-        return false;
-    }
-
-    try {
-        $scheduler = scheduler::load_by_coursemodule_id($cm->id);
-        $permissions = new \mod_scheduler\permission\scheduler_permissions($context, $USER->id);
-
-        $entryid = (int)array_shift($args);
-        $relativepath = implode('/', $args);
-
-        if ($filearea === 'slotnote') {
-            if (!$scheduler->get_slot($entryid)) {
-                return false;
-            }
-
-            // No further access control required - everyone can see slots notes.
-        } else if ($filearea === 'appointmentnote') {
-            if (!$scheduler->uses_appointmentnotes()) {
-                return false;
-            }
-
-            [$slot, $app] = $scheduler->get_slot_appointment($entryid);
-            if (!$app) {
-                return false;
-            }
-
-            $permissions->ensure($permissions->can_see_appointment($app));
-        } else if ($filearea === 'teachernote') {
-            if (!$scheduler->uses_teachernotes()) {
-                return false;
-            }
-
-            [$slot, $app] = $scheduler->get_slot_appointment($entryid);
-            if (!$app) {
-                return false;
-            }
-
-            $permissions->ensure($permissions->teacher_can_see_slot($slot));
-        } else if ($filearea === 'bookinginstructions') {
-            $caps = ['moodle/course:manageactivities', 'mod/scheduler:appoint'];
-            if (!has_any_capability($caps, $context)) {
-                return false;
-            }
-        } else if ($filearea === 'studentfiles') {
-            if (!$scheduler->uses_studentfiles()) {
-                return false;
-            }
-
-            [$slot, $app] = $scheduler->get_slot_appointment($entryid);
-            if (!$app) {
-                return false;
-            }
-
-            $permissions->ensure($permissions->can_see_appointment($app));
-        } else {
-            // Unknown file area.
-            return false;
-        }
-    } catch (Exception $e) {
-        // Typically, records that are not found in the database.
-        return false;
-    }
-
-    $fullpath = "/$context->id/mod_scheduler/$filearea/$entryid/$relativepath";
-
-    $fs = get_file_storage();
-    $file = $fs->get_file_by_hash(sha1($fullpath));
-    if (!$file || $file->is_directory()) {
-        return false;
-    }
-
-    send_stored_file($file, 0, 0, $forcedownload, $options);
+    send_stored_file($file, 0, 0, scheduler_pluginfile_forcedownload($filearea, (bool) $forcedownload), $options);
 }
 
 /**
@@ -809,6 +870,8 @@ function scheduler_extend_settings_navigation(
     settings_navigation $settings,
     navigation_node $schedulernode,
 ): void {
+    global $USER;
+
     // Same capabilities as the teacher side of view.php, which serves these pages; keep in step.
     $cm = $settings->get_page()->cm;
     $context = context_module::instance($cm->id);
@@ -819,7 +882,7 @@ function scheduler_extend_settings_navigation(
         'mod/scheduler:canseeotherteachersbooking',
     ];
 
-    if (!has_any_capability($teachercapabilities, $context)) {
+    if (!\mod_scheduler\permission\permissions_manager::holds_any($teachercapabilities, $context, (int) $USER->id)) {
         return;
     }
 

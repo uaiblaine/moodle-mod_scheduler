@@ -289,7 +289,16 @@ Database tables, all deleted with the activity or the course:
 Files: the slot notes, the appointment notes and the files students upload with the booking form
 are kept in the activity's file areas. Grades go to the gradebook, events to the calendar. The
 task "Purge unused slots" (every five minutes) deletes every past slot that nobody booked, in
-every Scheduler of the site; the task "Send reminders" emails students before their appointment.
+every Scheduler of the site, with its notes, calendar events and generated course group; the
+task "Send reminders" emails students before their appointment.
+
+Course groups: when "Create course groups automatically" is set, the activity creates a course group per slot
+or booking and adds the booked students; removing a booking removes the member, and deleting a
+slot deletes its group unless another slot still uses it. A generated group carries the id number
+`mod_scheduler_slot_<slot id>`; clearing or changing that id number hands the group to the
+teacher, and the activity no longer changes or deletes it. Groups the activity did not generate
+are never changed. Files students upload with a booking
+are always downloaded, never shown in the browser.
 
 The privacy provider exports and deletes the appointments, the slots a user teaches and the
 files above.

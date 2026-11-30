@@ -24,6 +24,11 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+use mod_scheduler\local\booking;
+use mod_scheduler\local\teacher\rules;
+use mod_scheduler\model\scheduler;
+use mod_scheduler\permission\scheduler_permissions;
+
 /**
  * Add a session (confirmed action) from data entered into the add session form
  * @param \mod_scheduler\model\scheduler $scheduler
@@ -35,6 +40,9 @@ function scheduler_action_doaddsession($scheduler, $formdata, moodle_url $return
     global $DB, $output;
 
     $data = (object) $formdata;
+    $rules = rules::for_current_user($scheduler);
+    $rules->require_can_add_slots();
+    $data->teacherid = $rules->resolve_slot_teacher($data->teacherid ?? 0);
 
     $fordays = 0;
     if ($data->rangeend > 0) {
@@ -42,12 +50,11 @@ function scheduler_action_doaddsession($scheduler, $formdata, moodle_url $return
     }
 
     // On each selected day, create as many slots of $slot->duration minutes as fit in the time range. A conflict
-    // blocks the slot unless 'forcewhenoverlap' is set and every conflict is an unbooked slot of this scheduler,
-    // which is then deleted.
+    // blocks the slot unless 'forcewhenoverlap' is set and every conflict is an unbooked slot of this scheduler
+    // that the user may edit, which is then deleted.
     $countslots = 0;
     $couldnotcreateslots = '';
     $startfrom = $data->rangestart + ($data->starthour * 60 + $data->startminute) * 60;
-    $endat = $data->rangestart + ($data->endhour * 60 + $data->endminute) * 60;
     $slot = new stdClass();
     $slot->schedulerid = $scheduler->id;
     $slot->teacherid = $data->teacherid;
@@ -130,29 +137,29 @@ function scheduler_action_doaddsession($scheduler, $formdata, moodle_url $return
                     0,
                     SCHEDULER_ALL
                 );
-                $resolvable = (bool) $data->forcewhenoverlap;
-                foreach ($conflicts as $conflict) {
-                    $resolvable = $resolvable
-                                     && $conflict->isself == 1       // Do not delete slots outside the current scheduler.
-                                     && $conflict->numstudents == 0; // Do not delete slots with bookings.
-                }
+                // The conflicting slots are reloaded and their bookings counted just before they are deleted.
+                // The count and the deletion of a conflicting slot happen under the booking lock.
+                $deletedslots = $conflicts ? booking::with_lock($scheduler, function () use ($rules, $conflicts, $data) {
+                    $todelete = $rules->resolve_conflicts($conflicts, (bool) $data->forcewhenoverlap);
+                    foreach ($todelete ?? [] as $cslot) {
+                        \mod_scheduler\event\slot_deleted::create_from_slot($cslot, 'addsession-conflict')->trigger();
+                        $cslot->delete();
+                    }
+
+                    return $todelete;
+                }) : null;
+                $resolvable = $deletedslots !== null;
 
                 if ($conflicts) {
                     $conflictmsg = '';
                     $cl = new scheduler_conflict_list();
-                    $cl->add_conflicts($conflicts);
+                    $cl->add_conflicts($rules->visible_conflicts($conflicts, (int) $data->teacherid));
                     if (!$resolvable) {
                         $conflictmsg .= get_string('conflictingslots', 'scheduler', userdate($data->timestart));
                         $conflictmsg .= $output->doc_link('mod/scheduler/conflict', '', true);
                         $conflictmsg .= $output->render($cl);
                     } else {
-                        // We force, so delete all conflicting before inserting.
-                        foreach ($conflicts as $conflict) {
-                            $cslot = $scheduler->get_slot($conflict->id);
-                            \mod_scheduler\event\slot_deleted::create_from_slot($cslot, 'addsession-conflict')->trigger();
-                            $cslot->delete();
-                        }
-
+                        // We force: the conflicting slots were deleted above, before inserting.
                         $conflictmsg .= get_string('deletedconflictingslots', 'scheduler', userdate($data->timestart));
                         $conflictmsg .= $output->doc_link('mod/scheduler/conflict', '', true);
                         $conflictmsg .= $output->render($cl);
@@ -204,7 +211,10 @@ function scheduler_action_dosendmessage($scheduler, $formdata, $returnurl) {
 
     $data = (object) $formdata;
 
-    $recipients = $data->recipient;
+    // Every recipient is checked before the first message goes out.
+    $recipientids = array_keys(array_filter((array) ($data->recipient ?? [])));
+    $recipients = rules::for_current_user($scheduler)->require_message_recipients($recipientids);
+    $recipients = array_fill_keys(array_keys($recipients), 1);
     if ($data->copytomyself) {
         $recipients[$USER->id] = 1;
     }
@@ -227,7 +237,7 @@ function scheduler_action_dosendmessage($scheduler, $formdata, $returnurl) {
             $message->userto = $recipientid;
             $message->subject = $data->subject;
             $message->fullmessage = $textmessage;
-            $message->fullmessageformat = $format;
+            $message->fullmessageformat = FORMAT_PLAIN;
             if ($htmlmessage) {
                 $message->fullmessagehtml = $htmlmessage;
             }
@@ -254,10 +264,18 @@ function scheduler_action_dosendmessage($scheduler, $formdata, $returnurl) {
 function scheduler_action_delete_slots(array $slots, $action, moodle_url $returnurl) {
 
     $cnt = 0;
-    foreach ($slots as $slot) {
-        \mod_scheduler\event\slot_deleted::create_from_slot($slot, $action)->trigger();
-        $slot->delete();
-        $cnt++;
+    if ($slots) {
+        // The slots and their appointments are removed under the booking lock, as one step.
+        $cnt = booking::with_lock(reset($slots)->get_scheduler(), function () use ($slots, $action) {
+            $deleted = 0;
+            foreach ($slots as $slot) {
+                \mod_scheduler\event\slot_deleted::create_from_slot($slot, $action)->trigger();
+                $slot->delete();
+                $deleted++;
+            }
+
+            return $deleted;
+        });
     }
 
     if ($cnt == 1) {
@@ -271,177 +289,278 @@ function scheduler_action_delete_slots(array $slots, $action, moodle_url $return
     redirect($returnurl);
 }
 
+/**
+ * Check the request of one of the teacher's form screens before the screen loads anything else, and return what it
+ * acts on.
+ *
+ * The ids come from the request and are each checked against the rule of the screen: the slot must be one the user
+ * may edit, the student one the user may schedule, the group one the user may schedule as a group, every message
+ * recipient a student the user may schedule. A screen not listed here needs no check beyond view.php's.
+ *
+ * @param string $action the requested screen ('what' parameter)
+ * @param string $subaction the requested step of the screen ('subaction' parameter)
+ * @param scheduler $scheduler the scheduler of the page
+ * @param scheduler_permissions $permissions permissions of the current user in the scheduler
+ * @param rules $rules rules of the current user in the scheduler
+ * @return stdClass with, depending on the screen, 'slot' (slot), 'student' (user record), 'group' (group record),
+ *         'members' (user records keyed by id) and 'recipients' (user records keyed by id)
+ * @throws moodle_exception nopermissions, invaliduser or invalidgroupid
+ */
+function scheduler_teacher_require_screen(
+    string $action,
+    string $subaction,
+    scheduler $scheduler,
+    scheduler_permissions $permissions,
+    rules $rules
+): stdClass {
+    $result = new stdClass();
+    switch ($action) {
+        case 'addslot':
+        case 'addsession':
+            $permissions->ensure($permissions->can_edit_own_slots());
+            break;
+        case 'updateslot':
+            $result->slot = $scheduler->get_slot(required_param('slotid', PARAM_INT));
+            $rules->require_editable_slot($result->slot);
+            break;
+        case 'schedule':
+            $permissions->ensure($permissions->can_edit_own_slots());
+            if ($subaction === 'dochooseslot') {
+                $result->slot = $scheduler->get_slot(required_param('slotid', PARAM_INT));
+                $rules->require_editable_slot($result->slot);
+            }
+            $studentid = required_param('studentid', PARAM_INT);
+            $result->student = $rules->require_schedulable_students([$studentid])[$studentid];
+            break;
+        case 'schedulegroup':
+            $permissions->ensure($permissions->can_edit_own_slots());
+            $groupid = required_param('groupid', PARAM_INT);
+            $result->group = $rules->require_schedulable_group($groupid);
+            $result->members = $rules->get_schedulable_group_members($groupid);
+            if ($subaction === 'dochooseslot') {
+                $result->slot = $scheduler->get_slot(required_param('slotid', PARAM_INT));
+                $rules->require_editable_slot($result->slot);
+            }
+            break;
+        case 'sendmessage':
+            $permissions->ensure($permissions->can_edit_own_slots());
+            $recipientids = explode(',', required_param('recipients', PARAM_SEQUENCE));
+            $result->recipients = $rules->require_message_recipients($recipientids);
+            break;
+    }
+    return $result;
+}
+
+/**
+ * Perform one of the teacher's confirmed actions on slots and appointments, then redirect.
+ *
+ * Every case reads its ids from the request and checks them against the slot or student they load, through the
+ * permission or rules function named in it, before anything is written. An action not listed here does nothing.
+ *
+ * @param string $action the requested action ('what' parameter)
+ * @param scheduler $scheduler the scheduler of the page
+ * @param scheduler_permissions $permissions permissions of the current user in the scheduler
+ * @param moodle_url $viewurl the URL to redirect to after the action has been performed
+ */
+function scheduler_teacher_action(
+    string $action,
+    scheduler $scheduler,
+    scheduler_permissions $permissions,
+    moodle_url $viewurl
+): void {
+    global $CFG, $DB, $USER;
+
+    require_sesskey();
+
+    switch ($action) {
+        /************************************ Deleting a slot ***********************************************/
+        case 'deleteslot':
+            $slotid = required_param('slotid', PARAM_INT);
+            $slot = $scheduler->get_slot($slotid);
+            $permissions->ensure($permissions->can_edit_slot($slot));
+            scheduler_action_delete_slots([$slot], $action, $viewurl);
+            break;
+        /************************************ Deleting multiple slots ***********************************************/
+        case 'deleteslots':
+            $slotids = required_param('items', PARAM_SEQUENCE);
+            $slotids = explode(",", $slotids);
+            $slots = [];
+            foreach ($slotids as $slotid) {
+                if ($slotid > 0) {
+                    $slot = $scheduler->get_slot($slotid);
+                    $permissions->ensure($permissions->can_edit_slot($slot));
+                    $slots[] = $slot;
+                }
+            }
+
+            scheduler_action_delete_slots($slots, $action, $viewurl);
+            break;
+        /************************************ Students were seen ***************************************************/
+        case 'saveseen':
+            $slotid = required_param('slotid', PARAM_INT);
+            $seen = optional_param_array('seen', [], PARAM_INT);
+
+            // Under the booking lock, with the slot and its appointments read inside it.
+            booking::with_lock($scheduler, function () use ($scheduler, $permissions, $slotid, $seen) {
+                $slot = $scheduler->get_slot($slotid);
+                foreach ($slot->get_appointments() as $app) {
+                    $permissions->ensure($permissions->can_edit_attended($app));
+                    $app->attended = (in_array($app->id, $seen)) ? 1 : 0;
+                    $app->timemodified = time();
+                }
+
+                $slot->save();
+            });
+            redirect($viewurl);
+            break;
+        /************************************ Revoking all appointments to a slot ***************************************/
+        case 'revokeall':
+            $slotid = required_param('slotid', PARAM_INT);
+
+            // The appointments are read, removed and saved under the booking lock; the mail goes out after it.
+            [$slot, $oldstudents, $removedappointments] = booking::with_lock(
+                $scheduler,
+                function () use ($scheduler, $permissions, $slotid) {
+                    $slot = $scheduler->get_slot($slotid);
+                    $permissions->ensure($permissions->can_edit_slot($slot));
+
+                    $oldstudents = [];
+                    $removedappointments = [];
+                    foreach ($slot->get_appointments() as $app) {
+                        $oldstudents[] = $app->studentid;
+                        $removedappointments[] = $app->get_data();
+                        $slot->remove_appointment($app);
+                    }
+
+                    $slot->save();
+                    return [$slot, $oldstudents, $removedappointments];
+                }
+            );
+
+            // Notify the student.
+            if ($scheduler->allownotifications) {
+                foreach ($oldstudents as $oldstudent) {
+                    include_once($CFG->dirroot . '/mod/scheduler/mailtemplatelib.php');
+
+                    $student = $DB->get_record('user', ['id' => $oldstudent]);
+                    $teacher = $DB->get_record('user', ['id' => $slot->teacherid]);
+
+                    scheduler_messenger::send_slot_notification(
+                        $slot,
+                        'bookingnotification',
+                        'teachercancelled',
+                        $teacher,
+                        $student,
+                        $teacher,
+                        $student,
+                        $scheduler->get_courserec()
+                    );
+                }
+            }
+
+            foreach ($removedappointments as $appointment) {
+                \mod_scheduler\course_group_helper::remove_booked_students($slot, $appointment);
+            }
+
+            redirect($viewurl);
+            break;
+
+        /************************************ Toggling to unlimited group ***************************************/
+        case 'allowgroup':
+            $slotid = required_param('slotid', PARAM_INT);
+            $slot = $scheduler->get_slot($slotid);
+            $permissions->ensure($permissions->can_edit_slot($slot));
+
+            $slot->exclusivity = 0;
+            $slot->save();
+            redirect($viewurl);
+            break;
+
+        /************************************ Toggling to single student ******************************************/
+        case 'forbidgroup':
+            $slotid = required_param('slotid', PARAM_INT);
+            $slot = $scheduler->get_slot($slotid);
+            rules::for_current_user($scheduler)->require_forbidgroup_allowed($slot);
+
+            $slot->exclusivity = 1;
+            $slot->save();
+            redirect($viewurl);
+            break;
+
+        /************************************ Deleting all slots ***************************************************/
+        case 'deleteall':
+            $permissions->ensure($permissions->can_edit_all_slots());
+            $slots = $scheduler->get_all_slots();
+            scheduler_action_delete_slots($slots, $action, $viewurl);
+            break;
+        /************************************ Deleting unused slots *************************************************/
+        case 'deleteunused':
+            $permissions->ensure($permissions->can_edit_own_slots());
+            $slots = $scheduler->get_slots_without_appointment($USER->id);
+            scheduler_action_delete_slots($slots, $action, $viewurl);
+            break;
+        /************************************ Deleting unused slots (all teachers) ************************************/
+        case 'deleteallunused':
+            $permissions->ensure($permissions->can_edit_all_slots());
+            $slots = $scheduler->get_slots_without_appointment();
+            scheduler_action_delete_slots($slots, $action, $viewurl);
+            break;
+        /************************************ Deleting current teacher's slots ***************************************/
+        case 'deleteonlymine':
+            $permissions->ensure($permissions->can_edit_own_slots());
+            $slots = $scheduler->get_slots_for_teacher($USER->id);
+            scheduler_action_delete_slots($slots, $action, $viewurl);
+            break;
+        /************************************ Mark as seen now *******************************************************/
+        case 'markasseennow':
+            $permissions->ensure($permissions->can_edit_own_slots());
+            $studentid = required_param('studentid', PARAM_INT);
+            rules::for_current_user($scheduler)->require_schedulable_students([$studentid]);
+
+            // The attended appointment is created under the booking lock, like every other write of the flag.
+            $slotid = booking::with_lock($scheduler, function () use ($scheduler, $studentid) {
+                global $DB, $USER;
+
+                $newslot = new stdClass();
+                $newslot->schedulerid = $scheduler->id;
+                $newslot->teacherid = $USER->id;
+                $newslot->starttime = time();
+                $newslot->duration = $scheduler->defaultslotduration;
+                $newslot->exclusivity = 1;
+                $newslot->notes = '';
+                $newslot->notesformat = FORMAT_HTML;
+                $newslot->visibility = $scheduler->visibility;
+                $newslot->hideuntil = time();
+                $newslot->appointmentlocation = '';
+                $newslot->emaildate = 0;
+                $newslot->timemodified = time();
+                $slotid = $DB->insert_record('scheduler_slots', $newslot);
+
+                $appointment = new stdClass();
+                $appointment->slotid = $slotid;
+                $appointment->studentid = $studentid;
+                $appointment->attended = 1;
+                $appointment->appointmentnote = '';
+                $appointment->appointmentnoteformat = FORMAT_HTML;
+                $appointment->teachernote = '';
+                $appointment->teachernoteformat = FORMAT_HTML;
+                $appointment->timecreated = time();
+                $appointment->timemodified = time();
+                $DB->insert_record('scheduler_appointment', $appointment);
+
+                return $slotid;
+            });
+
+            $slot = $scheduler->get_slot($slotid);
+            \mod_scheduler\event\slot_added::create_from_slot($slot)->trigger();
+
+            redirect($viewurl);
+            break;
+    }
+}
+
 // Require valid session key for all actions.
 require_sesskey();
 
-// We first have to check whether some action needs to be performed.
-// Any of the following actions must issue a redirect when finished.
-switch ($action) {
-    /************************************ Deleting a slot ***********************************************/
-    case 'deleteslot':
-        $slotid = required_param('slotid', PARAM_INT);
-        $slot = $scheduler->get_slot($slotid);
-        $permissions->ensure($permissions->can_edit_slot($slot));
-        scheduler_action_delete_slots([$slot], $action, $viewurl);
-        break;
-    /************************************ Deleting multiple slots ***********************************************/
-    case 'deleteslots':
-        $slotids = required_param('items', PARAM_SEQUENCE);
-        $slotids = explode(",", $slotids);
-        $slots = [];
-        foreach ($slotids as $slotid) {
-            if ($slotid > 0) {
-                $slot = $scheduler->get_slot($slotid);
-                $permissions->ensure($permissions->can_edit_slot($slot));
-                $slots[] = $slot;
-            }
-        }
-
-        scheduler_action_delete_slots($slots, $action, $viewurl);
-        break;
-    /************************************ Students were seen ***************************************************/
-    case 'saveseen':
-        $slotid = required_param('slotid', PARAM_INT);
-        $slot = $scheduler->get_slot($slotid);
-        $seen = optional_param_array('seen', [], PARAM_INT);
-
-        if (is_array($seen)) {
-            foreach ($slot->get_appointments() as $app) {
-                $permissions->ensure($permissions->can_edit_attended($app));
-                $app->attended = (in_array($app->id, $seen)) ? 1 : 0;
-                $app->timemodified = time();
-            }
-        }
-
-        $slot->save();
-        redirect($viewurl);
-        break;
-    /************************************ Revoking all appointments to a slot ***************************************/
-    case 'revokeall':
-        $slotid = required_param('slotid', PARAM_INT);
-        $slot = $scheduler->get_slot($slotid);
-        $permissions->ensure($permissions->can_edit_slot($slot));
-
-        $oldstudents = [];
-        $removedappointments = [];
-        foreach ($slot->get_appointments() as $app) {
-            $oldstudents[] = $app->studentid;
-            $removedappointments[] = $app->get_data();
-            $slot->remove_appointment($app);
-        }
-
-        // Notify the student.
-        if ($scheduler->allownotifications) {
-            foreach ($oldstudents as $oldstudent) {
-                include_once($CFG->dirroot . '/mod/scheduler/mailtemplatelib.php');
-
-                $student = $DB->get_record('user', ['id' => $oldstudent]);
-                $teacher = $DB->get_record('user', ['id' => $slot->teacherid]);
-
-                scheduler_messenger::send_slot_notification(
-                    $slot,
-                    'bookingnotification',
-                    'teachercancelled',
-                    $teacher,
-                    $student,
-                    $teacher,
-                    $student,
-                    $COURSE
-                );
-            }
-        }
-
-        $slot->save();
-
-        foreach ($removedappointments as $appointment) {
-            \mod_scheduler\course_group_helper::remove_booked_students($slot, $appointment);
-        }
-
-        redirect($viewurl);
-        break;
-
-    /************************************ Toggling to unlimited group ***************************************/
-    case 'allowgroup':
-        $slotid = required_param('slotid', PARAM_INT);
-        $slot = $scheduler->get_slot($slotid);
-        $permissions->ensure($permissions->can_edit_slot($slot));
-
-        $slot->exclusivity = 0;
-        $slot->save();
-        redirect($viewurl);
-        break;
-
-    /************************************ Toggling to single student ******************************************/
-    case 'forbidgroup':
-        $slotid = required_param('slotid', PARAM_INT);
-        $slot = $scheduler->get_slot($slotid);
-        $permissions->ensure($permissions->can_edit_slot($slot));
-
-        $slot->exclusivity = 1;
-        $slot->save();
-        redirect($viewurl);
-        break;
-
-    /************************************ Deleting all slots ***************************************************/
-    case 'deleteall':
-        $permissions->ensure($permissions->can_edit_all_slots());
-        $slots = $scheduler->get_all_slots();
-        scheduler_action_delete_slots($slots, $action, $viewurl);
-        break;
-    /************************************ Deleting unused slots *************************************************/
-    case 'deleteunused':
-        $permissions->ensure($permissions->can_edit_own_slots());
-        $slots = $scheduler->get_slots_without_appointment($USER->id);
-        scheduler_action_delete_slots($slots, $action, $viewurl);
-        break;
-    /************************************ Deleting unused slots (all teachers) ************************************/
-    case 'deleteallunused':
-        $permissions->ensure($permissions->can_edit_all_slots());
-        $slots = $scheduler->get_slots_without_appointment();
-        scheduler_action_delete_slots($slots, $action, $viewurl);
-        break;
-    /************************************ Deleting current teacher's slots ***************************************/
-    case 'deleteonlymine':
-        $permissions->ensure($permissions->can_edit_own_slots());
-        $slots = $scheduler->get_slots_for_teacher($USER->id);
-        scheduler_action_delete_slots($slots, $action, $viewurl);
-        break;
-    /************************************ Mark as seen now *******************************************************/
-    case 'markasseennow':
-        $permissions->ensure($permissions->can_edit_own_slots());
-
-        $slot = new stdClass();
-        $slot->schedulerid = $scheduler->id;
-        $slot->teacherid = $USER->id;
-        $slot->starttime = time();
-        $slot->duration = $scheduler->defaultslotduration;
-        $slot->exclusivity = 1;
-        $slot->notes = '';
-        $slot->notesformat = FORMAT_HTML;
-        $slot->visibility = $scheduler->visibility;
-        $slot->hideuntil = time();
-        $slot->appointmentlocation = '';
-        $slot->emaildate = 0;
-        $slot->timemodified = time();
-        $slotid = $DB->insert_record('scheduler_slots', $slot);
-
-        $appointment = new stdClass();
-        $appointment->slotid = $slotid;
-        $appointment->studentid = required_param('studentid', PARAM_INT);
-        $appointment->attended = 1;
-        $appointment->appointmentnote = '';
-        $appointment->appointmentnoteformat = FORMAT_HTML;
-        $appointment->teachernote = '';
-        $appointment->teachernoteformat = FORMAT_HTML;
-        $appointment->timecreated = time();
-        $appointment->timemodified = time();
-        $DB->insert_record('scheduler_appointment', $appointment);
-
-        $slot = $scheduler->get_slot($slotid);
-        \mod_scheduler\event\slot_added::create_from_slot($slot)->trigger();
-
-        redirect($viewurl);
-        break;
-}
-
-/*************************************************************************************************************/
+// Any action handled here issues a redirect when finished.
+scheduler_teacher_action($action, $scheduler, $permissions, $viewurl);

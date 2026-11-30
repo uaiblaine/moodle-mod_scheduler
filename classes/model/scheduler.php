@@ -510,7 +510,7 @@ class scheduler extends mvc_record_model
                 foreach ($grades as $grade) {
                     $gradesums[$grade->studentid]->sum = @$gradesums[$grade->studentid]->sum + $grade->grade;
                     $gradesums[$grade->studentid]->count = @$gradesums[$grade->studentid]->count + 1;
-                    $gradesums[$grade->studentid]->max = (@$gradesums[$grade->studentid]->max < $grade) ?
+                    $gradesums[$grade->studentid]->max = (@$gradesums[$grade->studentid]->max < $grade->grade) ?
                                                          $grade->grade : @$gradesums[$grade->studentid]->max;
                 }
 
@@ -778,14 +778,19 @@ class scheduler extends mvc_record_model
     /**
      * Retrieves the slots available to a student.
      *
+     * A slot is available when it is visible (hideuntil), starts after the guard time, has not been booked by the
+     * student, has a free place (unless $includefullybooked) and, in group mode, its teacher shares a group of the
+     * activity's grouping with the student. The booking period of the activity is not checked here; see
+     * {@see is_slot_available_to_student()}, the rule every booking door applies, which calls this function.
+     *
      * Note: this does not check for scheduling conflicts.
-     * It does however check for group restrictions if group mode is enabled.
      *
      * @param int $studentid
      * @param bool $includefullybooked include slots that are already fully booked
+     * @param int|null $slotid only this slot is considered; null considers every slot (0 matches no slot)
      * @return slot[]
      */
-    public function get_slots_available_to_student($studentid, $includefullybooked = false) {
+    public function get_slots_available_to_student($studentid, $includefullybooked = false, ?int $slotid = null) {
 
         global $DB;
 
@@ -793,6 +798,10 @@ class scheduler extends mvc_record_model
         $wherecond = "(s.starttime > :cutofftime) AND (s.hideuntil <= :nowhide)";
         $params['nowhide'] = time();
         $params['cutofftime'] = time() + $this->guardtime;
+        if ($slotid !== null) {
+            $wherecond .= ' AND s.id = :onlyslotid';
+            $params['onlyslotid'] = $slotid;
+        }
         $subcond = 'NOT (' . $this->student_in_slot_condition($params, $studentid, false, false) . ')';
         if (!$includefullybooked) {
             $subcond .= ' AND (s.exclusivity = 0 OR s.exclusivity > ' . $this->appointment_count_query() . ')';
@@ -820,6 +829,48 @@ class scheduler extends mvc_record_model
         $slots = $this->fetch_slots($wherecond, '', $params, '', '', $order);
 
         return $slots;
+    }
+
+    /**
+     * Whether a student may book a slot, or see it in the list of available slots.
+     *
+     * The one rule of the student-side booking doors: the slot list, both booking actions and the booking form
+     * all ask it. It combines the activity's booking period with every condition of
+     * {@see get_slots_available_to_student()}, from the same query.
+     *
+     * @param slot $slot
+     * @param int $studentid the user who books (for a group booking, the member making it)
+     * @param bool $includefullybooked accept a slot that has no free place left
+     * @return bool
+     */
+    public function is_slot_available_to_student(slot $slot, $studentid, $includefullybooked = false): bool {
+        if (!$this->is_booking_open() || (int) $slot->schedulerid !== (int) $this->id) {
+            return false;
+        }
+
+        return count($this->get_slots_available_to_student($studentid, $includefullybooked, (int) $slot->id)) > 0;
+    }
+
+    /**
+     * Whether a student may see a slot and what it carries (its note files): a slot they booked, or one they could book.
+     *
+     * Full slots count as visible only to holders of mod/scheduler:viewfullslots, as in the slot list.
+     *
+     * @param slot $slot
+     * @param int $studentid
+     * @return bool
+     */
+    public function is_slot_visible_to_student(slot $slot, $studentid): bool {
+        if ($slot->is_booked_by_student($studentid)) {
+            return true;
+        }
+
+        $canseefull = \mod_scheduler\permission\permissions_manager::holds(
+            'mod/scheduler:viewfullslots',
+            $this->get_context(),
+            (int) $studentid
+        );
+        return $this->is_slot_available_to_student($slot, $studentid, $canseefull);
     }
 
     /**
@@ -1361,21 +1412,67 @@ class scheduler extends mvc_record_model
      * Deletes empty slots that have started, hence are no longer bookable.
      * This applies to all schedulers in the system, at most 1000 slots per call.
      *
+     * Each slot is deleted through {@see slot::delete()}, so its note files, calendar events and generated course
+     * group go with it, and a slot_deleted event is logged. Slots whose activity no longer has a course module are
+     * deleted as rows only, since nothing else of theirs can be reached. A slot whose deletion fails is reported
+     * and the run goes on with the next one.
+     *
      * @uses $DB
      */
     public static function free_late_unused_slots() {
         global $DB;
 
-        $sql = "SELECT DISTINCT s.id
+        $sql = "SELECT DISTINCT s.id, s.schedulerid
                            FROM {scheduler_slots} s
                 LEFT OUTER JOIN {scheduler_appointment} a ON s.id = a.slotid
                           WHERE a.studentid IS NULL
-                            AND starttime < ?";
+                            AND starttime < ?
+                       ORDER BY s.schedulerid, s.id";
         $now = time();
         $todelete = $DB->get_records_sql($sql, [$now], 0, 1000);
-        if ($todelete) {
-            [$usql, $params] = $DB->get_in_or_equal(array_keys($todelete));
-            $DB->delete_records_select('scheduler_slots', " id $usql ", $params);
+
+        $byscheduler = [];
+        foreach ($todelete as $rec) {
+            $byscheduler[(int) $rec->schedulerid][] = (int) $rec->id;
         }
+
+        foreach ($byscheduler as $schedulerid => $slotids) {
+            try {
+                $scheduler = self::load_by_id($schedulerid);
+            } catch (\dml_missing_record_exception $e) {
+                [$usql, $params] = $DB->get_in_or_equal($slotids);
+                $DB->delete_records_select('scheduler_slots', " id $usql ", $params);
+                continue;
+            }
+
+            foreach ($slotids as $slotid) {
+                try {
+                    static::purge_unused_slot($scheduler, $slotid);
+                } catch (\Throwable $e) {
+                    mtrace('Scheduler purge of unused slot ' . $slotid . ' failed: ' . $e->getMessage());
+                }
+            }
+        }
+    }
+
+    /**
+     * Delete one unused slot of {@see free_late_unused_slots()}, unless a student was booked into it since the
+     * selection.
+     *
+     * @param scheduler $scheduler the slot's activity
+     * @param int $slotid
+     */
+    protected static function purge_unused_slot(scheduler $scheduler, int $slotid): void {
+        global $DB;
+
+        $record = $DB->get_record('scheduler_slots', ['id' => $slotid]);
+        if (!$record || $DB->record_exists('scheduler_appointment', ['slotid' => $slotid])) {
+            return;
+        }
+
+        $slot = new slot($scheduler);
+        $slot->load_record($record);
+        \mod_scheduler\event\slot_deleted::create_from_slot($slot, 'purgeunused')->trigger();
+        $slot->delete();
     }
 }

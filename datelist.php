@@ -24,34 +24,18 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use mod_scheduler\permission\permissions_manager;
+use mod_scheduler\local\teacher\overview;
+
 defined('MOODLE_INTERNAL') || die();
 
 require_once($CFG->libdir . '/tablelib.php');
 
 $PAGE->set_docs_path('mod/scheduler/datelist');
 
-$scope = optional_param('scope', 'activity', PARAM_TEXT);
-if (!in_array($scope, ['activity', 'course', 'site'])) {
-    $scope = 'activity';
-}
-
-$teacherid = optional_param('teacherid', 0, PARAM_INT);
-
-if ($scope == 'site') {
-    $scopecontext = context_system::instance();
-} else if ($scope == 'course') {
-    $scopecontext = context_course::instance($scheduler->courseid);
-} else {
-    $scopecontext = $context;
-}
-
-if (!has_capability('mod/scheduler:seeoverviewoutsideactivity', $context)) {
-    $scope = 'activity';
-}
-
-if (!has_capability('mod/scheduler:canseeotherteachersbooking', $scopecontext)) {
-    $teacherid = 0;
-}
+$scope = overview::resolve_scope($context, optional_param('scope', 'activity', PARAM_ALPHA));
+$teacherid = overview::resolve_teacherid($context, optional_param('teacherid', 0, PARAM_INT));
+$canseeothers = permissions_manager::holds('mod/scheduler:canseeotherteachersbooking', $context, (int) $USER->id);
 
 $taburl = new moodle_url(
     '/mod/scheduler/view.php',
@@ -80,7 +64,7 @@ if ($groupmode) {
 }
 
 $scopemenukey = 'scopemenuself';
-if (has_capability('mod/scheduler:canseeotherteachersbooking', $scopecontext)) {
+if ($canseeothers) {
     $teachers = $scheduler->get_available_teachers($currentgroupid);
     $teachermenu = [];
     foreach ($teachers as $teacher) {
@@ -99,7 +83,7 @@ if (has_capability('mod/scheduler:canseeotherteachersbooking', $scopecontext)) {
     $scopemenukey = 'scopemenu';
 }
 
-if (has_capability('mod/scheduler:seeoverviewoutsideactivity', $context)) {
+if (permissions_manager::holds('mod/scheduler:seeoverviewoutsideactivity', $context, (int) $USER->id)) {
     $scopemenu = ['activity' => get_string('thisscheduler', 'scheduler'),
                     'course' => get_string('thiscourse', 'scheduler'),
                     'site' => get_string('thissite', 'scheduler'), ];
@@ -109,151 +93,82 @@ if (has_capability('mod/scheduler:seeoverviewoutsideactivity', $context)) {
 
 // Getting date list.
 
-$params = [];
-$params['teacherid']   = $teacherid == 0 ? $USER->id : $teacherid;
-$params['courseid']    = $scheduler->courseid;
-$params['schedulerid'] = $scheduler->id;
-
-$scopecond = '';
-if ($scope == 'activity') {
-    $scopecond = ' AND sc.id = :schedulerid';
-} else if ($scope == 'course') {
-    $scopecond = ' AND c.id = :courseid';
-}
-
-$ufields = \core_user\fields::for_name()->with_userpic()->including('email', 'department');
-$studselect = $ufields->get_sql('u1', true, 'student', 'studentid', false)->selects;
-$teacherselect = $ufields->get_sql('u2', true, '', 'teacherid', false)->selects;
-
-$sql = "SELECT a.id AS id,
-               $studselect," .
-               $DB->sql_fullname('u1.firstname', 'u1.lastname') . " AS studentfullname,
-               a.appointmentnote,
-               a.appointmentnoteformat,
-               a.teachernote,
-               a.teachernoteformat,
-               a.grade,
-               sc.name,
-               sc.id AS schedulerid,
-               sc.scale,
-               c.shortname AS courseshort,
-               c.id AS courseid,
-               $teacherselect,
-               s.id AS sid,
-               s.starttime,
-               s.duration,
-               s.appointmentlocation,
-               s.notes,
-               s.notesformat
-          FROM {course} c,
-               {scheduler} sc,
-               {scheduler_appointment} a,
-               {scheduler_slots} s,
-               {user} u1,
-               {user} u2
-         WHERE c.id = sc.course AND
-               sc.id = s.schedulerid AND
-               a.slotid = s.id AND
-               u1.id = a.studentid AND
-               u2.id = s.teacherid AND
-               s.teacherid = :teacherid " .
-               $scopecond;
-
-$sqlcount =
-       "SELECT COUNT(*)
-          FROM {course} c,
-               {scheduler} sc,
-               {scheduler_appointment} a,
-               {scheduler_slots} s
-         WHERE c.id = sc.course AND
-               sc.id = s.schedulerid AND
-               a.slotid = s.id AND
-               s.teacherid = :teacherid " .
-               $scopecond;
-
-$numrecords = $DB->count_records_sql($sqlcount, $params);
-
-
 $limit = 30;
 
+$coursestr = get_string('course', 'scheduler');
+$schedulerstr = get_string('scheduler', 'scheduler');
+$whenstr = get_string('when', 'scheduler');
+$wherestr = get_string('where', 'scheduler');
+$whostr = get_string('who', 'scheduler');
+$wherefromstr = get_string('department', 'scheduler');
+$whatstr = get_string('what', 'scheduler');
+$whatresultedstr = get_string('whatresulted', 'scheduler');
+$whathappenedstr = get_string('whathappened', 'scheduler');
+
+$tablecolumns = ['courseshort', 'schedulerid', 'starttime', 'appointmentlocation',
+                      'studentfullname', 'studentdepartment', 'notes', 'grade', 'appointmentnote', ];
+$tableheaders = [$coursestr, $schedulerstr, $whenstr, $wherestr,
+                      $whostr, $wherefromstr, $whatstr, $whatresultedstr, $whathappenedstr, ];
+
+$table = new flexible_table('mod-scheduler-datelist');
+$table->define_columns($tablecolumns);
+$table->define_headers($tableheaders);
+
+$table->define_baseurl($taburl);
+
+$table->sortable(true, 'starttime'); // Sorted by date by default.
+$table->no_sorting('notes');
+$table->no_sorting('appointmentnote');
+$table->collapsible(true);      // Allow column hiding.
+$table->initialbars(false);
+
+$table->column_suppress('courseshort');
+$table->column_suppress('schedulerid');
+$table->column_suppress('starttime');
+$table->column_suppress('studentfullname');
+$table->column_suppress('notes');
+
+$table->set_attribute('id', 'dates');
+$table->set_attribute('class', 'datelist');
+
+$table->column_class('course', 'datelist_course');
+$table->column_class('scheduler', 'datelist_scheduler');
+
+$table->setup();
+
+// The rows are filtered by access and groups after the query, so the page is cut from the filtered list.
+$results = overview::get_rows($scheduler, $scope, $teacherid, $table->get_sql_sort(), (int) $USER->id, (int) $currentgroupid);
+$numrecords = count($results);
+
 if ($numrecords) {
-    // Make the table of results.
-
-    $coursestr = get_string('course', 'scheduler');
-    $schedulerstr = get_string('scheduler', 'scheduler');
-    $whenstr = get_string('when', 'scheduler');
-    $wherestr = get_string('where', 'scheduler');
-    $whostr = get_string('who', 'scheduler');
-    $wherefromstr = get_string('department', 'scheduler');
-    $whatstr = get_string('what', 'scheduler');
-    $whatresultedstr = get_string('whatresulted', 'scheduler');
-    $whathappenedstr = get_string('whathappened', 'scheduler');
-
-    $tablecolumns = ['courseshort', 'schedulerid', 'starttime', 'appointmentlocation',
-                          'studentfullname', 'studentdepartment', 'notes', 'grade', 'appointmentnote', ];
-    $tableheaders = [$coursestr, $schedulerstr, $whenstr, $wherestr,
-                          $whostr, $wherefromstr, $whatstr, $whatresultedstr, $whathappenedstr, ];
-
-    $table = new flexible_table('mod-scheduler-datelist');
-    $table->define_columns($tablecolumns);
-    $table->define_headers($tableheaders);
-
-    $table->define_baseurl($taburl);
-
-    $table->sortable(true, 'when'); // Sorted by date by default.
-    $table->collapsible(true);      // Allow column hiding.
-    $table->initialbars(true);
-
-    $table->column_suppress('courseshort');
-    $table->column_suppress('schedulerid');
-    $table->column_suppress('starttime');
-    $table->column_suppress('studentfullname');
-    $table->column_suppress('notes');
-
-    $table->set_attribute('id', 'dates');
-    $table->set_attribute('class', 'datelist');
-
-    $table->column_class('course', 'datelist_course');
-    $table->column_class('scheduler', 'datelist_scheduler');
-
-    $table->setup();
-
-    // Get extra query parameters from flexible_table behaviour.
-    $where = $table->get_sql_where();
-    $sort = $table->get_sql_sort();
     $table->pagesize($limit, $numrecords);
-
-    if (!empty($sort)) {
-        $sql .= " ORDER BY $sort";
-    }
-
-    $results = $DB->get_records_sql($sql, $params);
+    $results = array_slice($results, $table->get_page_start(), $table->get_page_size(), true);
 
     foreach ($results as $id => $row) {
         $courseurl = new moodle_url('/course/view.php', ['id' => $row->courseid]);
-        $coursedata = html_writer::link($courseurl, format_string($row->courseshort));
+        $coursedata = html_writer::link($courseurl, format_string($row->courseshort, true, ['context' => $row->context]));
         $schedulerurl = new moodle_url('/mod/scheduler/view.php', ['a' => $row->schedulerid]);
-        $schedulerdata = html_writer::link($schedulerurl, format_string($row->name));
+        $schedulerdata = html_writer::link($schedulerurl, format_string($row->name, true, ['context' => $row->context]));
         $a = mod_scheduler_renderer::slotdatetime($row->starttime, $row->duration);
         $whendata = get_string('slotdatetime', 'scheduler', $a);
         $whourl = new moodle_url(
             '/mod/scheduler/view.php',
             ['what' => 'viewstudent', 'a' => $row->schedulerid, 'appointmentid' => $row->id]
         );
-        $whodata = html_writer::link($whourl, $row->studentfullname);
-        $whatdata = $output->format_notes($row->notes, $row->notesformat, $context, 'slotnote', $row->sid);
+        $whodata = html_writer::link($whourl, s($row->studentfullname));
+        $whatdata = $output->format_notes($row->notes, $row->notesformat, $row->context, 'slotnote', $row->sid);
         $gradedata = $row->scale == 0 ? '' : $output->format_grade($row->scale, $row->grade);
 
         $dataset = [
                         $coursedata,
                         $schedulerdata,
                         $whendata,
-                        format_string($row->appointmentlocation),
+                        format_string($row->appointmentlocation, true, ['context' => $row->context]),
                         $whodata,
-                        $row->studentdepartment,
+                        $row->departmentdisplay,
                         $whatdata,
                         $gradedata,
-                        $output->format_appointment_notes($scheduler, $row), ];
+                        $output->format_appointment_notes($row->scheduler, $row), ];
         $table->add_data($dataset);
     }
 

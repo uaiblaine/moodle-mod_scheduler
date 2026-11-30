@@ -41,10 +41,12 @@ $urlparas = ['what' => 'viewstudent',
 $taburl = new moodle_url('/mod/scheduler/view.php', $urlparas);
 $PAGE->set_url($taburl);
 
-$appts = $scheduler->get_appointments_for_student($studentid);
+// Other appointments of the student: only those the viewer may see.
+$rules = new \mod_scheduler\local\teacher\rules($scheduler, $permissions, (int) $USER->id);
+$appts = $rules->visible_student_appointments($scheduler->get_appointments_for_student($studentid));
 
 $pages = ['thisappointment'];
-if ($slot->get_appointment_count() > 1) {
+if ($slot->get_appointment_count() > 1 && $rules->can_see_other_students($appointment)) {
     $pages[] = 'otherstudents';
 }
 
@@ -118,7 +120,7 @@ if ($subpage == 'thisappointment') {
     $table->showlocation = false;
 
     foreach ($appts as $appt) {
-        $table->add_slot($appt->get_slot(), $appt, null, false);
+        $table->add_slot($appt->get_slot(), $appt, null, false, false, false, $rules->can_see_teacher_note($appt));
     }
 
     echo $output->render($table);
@@ -134,19 +136,35 @@ if ($subpage == 'thisappointment') {
     $ai = scheduler_appointment_info::make_from_slot($slot, false);
     echo $output->render($ai);
 
-    $studenturl = new moodle_url($taburl, ['page' => 'thisappointment']);
-    $table = new scheduler_slot_table($scheduler, true, $studenturl);
-    $table->showattended = true;
-    $table->showslot = false;
-    $table->showstudent = true;
-    $table->showteachernotes = true;
-    $table->showeditlink = true;
+    if ($rules->can_see_teacher_note($appointment)) {
+        $studenturl = new moodle_url($taburl, ['page' => 'thisappointment']);
+        $table = new scheduler_slot_table($scheduler, true, $studenturl);
+        $table->showattended = true;
+        $table->showslot = false;
+        $table->showstudent = true;
+        $table->showteachernotes = true;
+        $table->showeditlink = true;
 
-    foreach ($slot->get_appointments() as $otherappointment) {
-        $table->add_slot($otherappointment->get_slot(), $otherappointment, null, false);
+        foreach ($slot->get_appointments() as $otherappointment) {
+            $table->add_slot($otherappointment->get_slot(), $otherappointment, null, false);
+        }
+
+        echo $output->render($table);
+    } else {
+        // A viewer who reached the tab as the appointment's student sees what the student screen shows: names, and
+        // the grades of others only with seeotherstudentsresults.
+        $showothergrades = \mod_scheduler\permission\permissions_manager::holds(
+            'mod/scheduler:seeotherstudentsresults',
+            $context,
+            (int) $USER->id
+        );
+        $others = new scheduler_student_list($scheduler, $scheduler->uses_grades());
+        foreach ($slot->get_appointments() as $otherappointment) {
+            $own = (int) $otherappointment->studentid === (int) $USER->id;
+            $others->add_student($otherappointment, $own, false, $own || $showothergrades);
+        }
+        echo $output->render($others);
     }
-
-    echo $output->render($table);
 }
 
 echo $output->continue_button(new moodle_url('/mod/scheduler/view.php', ['id' => $scheduler->cmid]));

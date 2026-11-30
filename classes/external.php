@@ -24,17 +24,14 @@
 
 namespace mod_scheduler;
 
-defined('MOODLE_INTERNAL') || die();
-
-require_once("$CFG->libdir/externallib.php");
-
-use external_api;
-use external_function_parameters;
-use external_value;
-use external_single_structure;
-use external_multiple_structure;
-
+use core_external\external_api;
+use core_external\external_function_parameters;
+use core_external\external_multiple_structure;
+use core_external\external_single_structure;
+use core_external\external_value;
+use mod_scheduler\local\teacher\rules;
 use mod_scheduler\model\scheduler;
+use mod_scheduler\permission\scheduler_permissions;
 
 /**
  * This is the external API for this component.
@@ -42,8 +39,7 @@ use mod_scheduler\model\scheduler;
  * @copyright  2022 University of Glasgow
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-class external extends external_api
-{
+class external extends external_api {
     /**
      * Describes the parameters of studentid().
      *
@@ -53,45 +49,63 @@ class external extends external_api
         return new external_function_parameters([
             'query' => new external_value(PARAM_TEXT, 'The search query', VALUE_REQUIRED),
             'scheduler' => new external_value(PARAM_INT, 'The scheduler id', VALUE_REQUIRED),
-            'groupids' => new external_value(PARAM_INT, 'The group ids', VALUE_DEFAULT),
+            'groupids' => new external_value(PARAM_INT, 'A group to narrow the search to; 0 or null for all', VALUE_DEFAULT, 0),
         ]);
     }
 
     /**
-     * Search the scheduler's available students whose full name contains the query (case-insensitive).
+     * Search the students the caller may schedule in a slot whose full name contains the query (case-insensitive).
      *
-     * Backs the student autocomplete of the slot form (mod_scheduler/studentid).
+     * Backs the student autocomplete of the slot form (mod_scheduler/studentid), so it asks what the slot
+     * pages ask: the caller edits at least their own slots of this scheduler. The context comes from the
+     * scheduler row. The students are those {@see rules::get_schedulable_students()} lists, the same list the
+     * slot form's save accepts; a posted group only narrows that list to its members, and must be a group of
+     * the scheduler's course.
      *
      * @param string $query The search query.
      * @param int $scheduler The scheduler id.
-     * @param int|null $groupids Group id; currently ignored, every available student is searched.
+     * @param int|null $groupids One group id to narrow the search to, 0 or null for no narrowing.
      * @return array List of ['id' => user id, 'fullname' => full name].
-     * @throws required_capability_exception
-     * @throws dml_exception
-     * @throws invalid_parameter_exception
-     * @throws restricted_context_exception
+     * @throws \moodle_exception nopermissions when the caller may not edit slots, invalidgroupid for a foreign group
+     * @throws \dml_exception
+     * @throws \invalid_parameter_exception
+     * @throws \restricted_context_exception
+     * @throws \require_login_exception
      */
-    public static function studentid($query, $scheduler, $groupids) {
-        $params = external_api::validate_parameters(self::studentid_parameters(), [
+    public static function studentid($query, $scheduler, $groupids = 0) {
+        global $USER;
+
+        $params = self::validate_parameters(self::studentid_parameters(), [
             'query' => $query,
             'scheduler' => $scheduler,
             'groupids' => $groupids,
         ]);
-        $query = $params['query'];
-        $scheduler = $params['scheduler'];
-        $groupids = $params['groupids'];
 
-        $scheduler = scheduler::load_by_id($scheduler);
-        $availablestudents = $scheduler->get_available_students();
+        $scheduler = scheduler::load_by_id($params['scheduler']);
+        $context = $scheduler->get_context();
+        self::validate_context($context);
+        if (isguestuser()) {
+            throw new \moodle_exception('noguest');
+        }
+
+        $permissions = new scheduler_permissions($context, (int) $USER->id);
+        $permissions->ensure($permissions->can_edit_own_slots());
+        $candidates = rules::for_current_user($scheduler)->get_schedulable_students();
+
+        $groupid = (int) ($params['groupids'] ?? 0);
+        if ($groupid > 0) {
+            $group = groups_get_group($groupid);
+            if (!$group || (int) $group->courseid !== (int) $scheduler->get_courseid()) {
+                throw new \moodle_exception('invalidgroupid', 'error');
+            }
+            $candidates = array_intersect_key($candidates, groups_get_members($groupid, 'u.id'));
+        }
 
         $students = [];
-        $i = 0;
-        foreach ($availablestudents as $id => $student) {
+        foreach ($candidates as $id => $student) {
             $fullname = fullname($student);
-
-            if (mb_stripos($fullname, $query) !== false) {
-                $students[] = ['id' => $id, 'fullname' => fullname($student)];
-                $i++;
+            if (mb_stripos($fullname, $params['query']) !== false) {
+                $students[] = ['id' => (int) $id, 'fullname' => $fullname];
             }
         }
 
@@ -101,14 +115,13 @@ class external extends external_api
     /**
      * Describes the return value of studentid().
      *
-     * @return external_description
-     * @throws coding_exception
+     * @return external_multiple_structure
      */
     public static function studentid_returns() {
         return new external_multiple_structure(
             new external_single_structure([
-                'id'    => new external_value(PARAM_INT, 'User ID'),
-                'fullname'  => new external_value(PARAM_NOTAGS, 'User fullname'),
+                'id' => new external_value(PARAM_INT, 'User ID'),
+                'fullname' => new external_value(PARAM_NOTAGS, 'User fullname'),
             ])
         );
     }

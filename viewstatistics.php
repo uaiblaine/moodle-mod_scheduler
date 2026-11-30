@@ -57,36 +57,16 @@ if ($groupmode) {
 
 // Display correct type of statistics by request.
 
-$usergroups = ($currentgroupid > 0) ? [$currentgroupid] : '';
-$attendees = $scheduler->get_available_students($usergroups);
+// In separate groups a user in no group gets the active group 0; the rules bound them to their own groups.
+$rules = \mod_scheduler\local\teacher\rules::for_current_user($scheduler);
+$visiblegroups = $rules->get_visible_group_ids((int) $currentgroupid);
+$attendees = $rules->get_students_in_scope((int) $currentgroupid);
 
 switch ($subpage) {
     case 'overall':
-        $sql = '
-            SELECT
-            COUNT(DISTINCT(a.studentid))
-            FROM
-            {scheduler_slots} s,
-            {scheduler_appointment} a
-            WHERE
-            s.id = a.slotid AND
-            s.schedulerid = ? AND
-            a.attended = 1
-            ';
-        $attended = $DB->count_records_sql($sql, [$scheduler->id]);
-
-        $sql = '
-            SELECT
-            COUNT(DISTINCT(a.studentid))
-            FROM
-            {scheduler_slots} s,
-            {scheduler_appointment} a
-            WHERE
-            s.id = a.slotid AND
-            s.schedulerid = ? AND
-            a.attended = 0
-            ';
-        $registered = $DB->count_records_sql($sql, [$scheduler->id]);
+        $counts = \mod_scheduler\local\teacher\statistics::overall_counts($scheduler, $attendees ?: []);
+        $attended = $counts->attended;
+        $registered = $counts->registered;
 
         $sql = '
             SELECT
@@ -188,10 +168,9 @@ switch ($subpage) {
                        s.schedulerid = :sid
                        AND a.studentid IS NOT NULL";
         $params = ['sid' => $scheduler->id];
-        if ($currentgroupid > 0) {
-            $sql .= " AND EXISTS (SELECT 1 FROM {groups_members} gm WHERE gm.userid = a.studentid AND gm.groupid = :gid)";
-            $params['gid'] = $currentgroupid;
-        }
+        [$groupsql, $groupparams] = \mod_scheduler\local\teacher\statistics::group_condition($visiblegroups, 'a.studentid');
+        $sql .= " AND $groupsql";
+        $params += $groupparams;
 
         $sql .= " GROUP BY s.teacherid";
         if ($statrecords = $DB->get_records_sql($sql, $params)) {
@@ -226,10 +205,9 @@ switch ($subpage) {
             a.studentid IS NOT NULL AND
             schedulerid = :sid';
         $params = ['sid' => $scheduler->id];
-        if ($currentgroupid > 0) {
-            $sql .= " AND EXISTS (SELECT 1 FROM {groups_members} gm WHERE gm.userid = a.studentid AND gm.groupid = :gid)";
-            $params['gid'] = $currentgroupid;
-        }
+        [$groupsql, $groupparams] = \mod_scheduler\local\teacher\statistics::group_condition($visiblegroups, 'a.studentid');
+        $sql .= " AND $groupsql";
+        $params += $groupparams;
 
         $sql .= " GROUP BY s.starttime ORDER BY groupsize DESC";
         if ($groupslots = $DB->get_records_sql($sql, $params)) {
@@ -273,10 +251,9 @@ switch ($subpage) {
             a.studentid IS NOT NULL AND
             s.schedulerid = :sid";
         $params = ['sid' => $scheduler->id];
-        if ($currentgroupid > 0) {
-            $sql .= " AND EXISTS (SELECT 1 FROM {groups_members} gm WHERE gm.userid = s.teacherid AND gm.groupid = :gid)";
-            $params['gid'] = $currentgroupid;
-        }
+        [$groupsql, $groupparams] = \mod_scheduler\local\teacher\statistics::group_condition($visiblegroups, 's.teacherid');
+        $sql .= " AND $groupsql";
+        $params += $groupparams;
 
         $sql .= " GROUP BY s.starttime
                   ORDER BY groupsize DESC";

@@ -25,6 +25,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use mod_scheduler\permission\permissions_manager;
 use mod_scheduler\model\scheduler;
 
 require_once(dirname(__FILE__) . '/../../config.php');
@@ -84,8 +85,8 @@ $PAGE->set_heading($course->fullname);
 // Route to screen.
 
 $teachercaps = ['mod/scheduler:manage', 'mod/scheduler:manageallappointments', 'mod/scheduler:canseeotherteachersbooking'];
-$isteacher = has_any_capability($teachercaps, $context);
-$isstudent = has_capability('mod/scheduler:viewslots', $context);
+$isteacher = permissions_manager::holds_any($teachercaps, $context, (int) $USER->id);
+$isstudent = permissions_manager::holds('mod/scheduler:viewslots', $context, (int) $USER->id);
 if ($isteacher) {
     // Teacher side.
     if ($action == 'viewstatistics') {

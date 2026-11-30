@@ -515,10 +515,11 @@ class mod_scheduler_renderer extends plugin_renderer_base
 
             if ($slottable->showslot && $slottable->showlocation) {
                 $location = format_string($slot->location);
-                if (!empty($slot->meetingurl)) {
+                $meetingurl = \mod_scheduler\local\meeting_url::clean((string) $slot->meetingurl);
+                if ($meetingurl !== '') {
                     $location .= html_writer::div(
                         html_writer::link(
-                            new moodle_url($slot->meetingurl),
+                            new moodle_url($meetingurl),
                             get_string('joinmeeting', 'scheduler'),
                             [
                                 'class' => 'btn btn-secondary',
@@ -765,10 +766,11 @@ class mod_scheduler_renderer extends plugin_renderer_base
             $rowdata[] = $endtimestr;
 
             $location = format_string($slot->location);
-            if (!empty($slot->meetingurl)) {
+            $meetingurl = \mod_scheduler\local\meeting_url::clean((string) $slot->meetingurl);
+            if ($meetingurl !== '') {
                 $location .= html_writer::div(
                     html_writer::link(
-                        new moodle_url($slot->meetingurl),
+                        new moodle_url($meetingurl),
                         get_string('joinmeeting', 'scheduler'),
                         [
                                         'class' => 'btn btn-secondary',
@@ -940,10 +942,11 @@ class mod_scheduler_renderer extends plugin_renderer_base
             $rowdata[] = $endtimestr;
 
             $location = format_string($slot->location);
-            if (!empty($slot->meetingurl)) {
+            $meetingurl = \mod_scheduler\local\meeting_url::clean((string) $slot->meetingurl);
+            if ($meetingurl !== '') {
                 $location .= html_writer::div(
                     html_writer::link(
-                        new moodle_url($slot->meetingurl),
+                        new moodle_url($meetingurl),
                         get_string('joinmeeting', 'scheduler'),
                         [
                                         'class' => 'btn btn-secondary',
@@ -1145,9 +1148,11 @@ class mod_scheduler_renderer extends plugin_renderer_base
             if ($conflict->isself) {
                 $entry = get_string('conflictlocal', 'scheduler', $a);
             } else {
-                $a->courseshortname = $conflict->courseshortname;
-                $a->coursefullname = $conflict->coursefullname;
-                $a->schedulername = format_string($conflict->schedulername);
+                // The strings are HTML: every admin-set name goes through format_string() in its course's context.
+                $options = ['context' => \context_course::instance((int) $conflict->courseid, IGNORE_MISSING)];
+                $a->courseshortname = format_string($conflict->courseshortname, true, $options);
+                $a->coursefullname = format_string($conflict->coursefullname, true, $options);
+                $a->schedulername = format_string($conflict->schedulername, true, $options);
                 $entry = get_string('conflictremote', 'scheduler', $a);
             }
 
@@ -1198,11 +1203,12 @@ class mod_scheduler_renderer extends plugin_renderer_base
 
             global $USER;
             $canjoinmeeting = !$ai->onstudentside || $ai->slot->is_booked_by_student($USER->id);
-            if ($canjoinmeeting && !empty($ai->slot->meetingurl)) {
+            $meetingurl = \mod_scheduler\local\meeting_url::clean((string) $ai->slot->meetingurl);
+            if ($canjoinmeeting && $meetingurl !== '') {
                 $row = new html_table_row();
                 $cell1 = new html_table_cell(get_string('meetingurl', 'scheduler'));
                 $cell2 = new html_table_cell(html_writer::link(
-                    new moodle_url($ai->slot->meetingurl),
+                    new moodle_url($meetingurl),
                     get_string('joinmeeting', 'scheduler'),
                     [
                         'class' => 'btn btn-secondary',

@@ -24,13 +24,15 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+use mod_scheduler\permission\permissions_manager;
+
 require_once($CFG->dirroot . '/mod/scheduler/mailtemplatelib.php');
 
 /**
  * Books a slot for a student, or for the available students of a group, then redirects to $returnurl.
  *
- * When the booking limit or the free places of the slot do not allow the booking, it shows an
- * error notification and redirects instead. Does not return.
+ * The rules and the writes are {@see \mod_scheduler\local\booking::book()}. When the booking limit or the free
+ * places of the slot do not allow the booking, it shows an error notification and redirects instead. Does not return.
  *
  * @param \mod_scheduler\model\scheduler $scheduler
  * @param int $slotid
@@ -39,124 +41,23 @@ require_once($CFG->dirroot . '/mod/scheduler/mailtemplatelib.php');
  * @param scheduler_booking_form $mform booking form whose data is saved with the appointment of $userid, or null
  * @param mixed $formdata
  * @param mixed $returnurl
- * @throws moodle_exception when the slot does not exist, booking is closed or outside the slot's bookable period,
- *         or the requested kind of booking is not enabled
+ * @throws moodle_exception when the slot does not exist or is not one the student could book, booking is closed,
+ *         another booking holds the lock, or the requested kind of booking is not enabled
  */
 function scheduler_book_slot($scheduler, $slotid, $userid, $groupid, $mform, $formdata, $returnurl) {
+    $errormessage = \mod_scheduler\local\booking::book(
+        $scheduler,
+        (int) $slotid,
+        (int) $userid,
+        (int) $groupid,
+        $mform,
+        $formdata ?: null
+    );
 
-    global $DB, $COURSE, $output;
-
-    $slot = $scheduler->get_slot($slotid);
-    if (!$slot) {
-        throw new moodle_exception('error');
-    }
-
-    if (!$scheduler->is_booking_open()) {
-        throw new moodle_exception('bookingnotopen', 'scheduler');
-    }
-
-    if (!$slot->is_in_bookable_period()) {
-        throw new moodle_exception('nopermissions');
-    }
-
-    $requiredcapacity = 1;
-    $userstobook = [$userid];
-    if ($groupid > 0) {
-        if (!$scheduler->is_group_scheduling_enabled()) {
-            throw new moodle_exception('error');
-        }
-
-        $groupmembers = $scheduler->get_available_students($groupid);
-        $requiredcapacity = count($groupmembers);
-        $userstobook = array_keys($groupmembers);
-    } else if ($groupid == 0) {
-        if (!$scheduler->is_individual_scheduling_enabled()) {
-            throw new moodle_exception('error');
-        }
-    } else {
-        // Group scheduling enabled but no group selected.
-        throw new moodle_exception('error');
-    }
-
-    $errormessage = '';
-
-    if ($groupid > 0) {
-        $groupalreadybooked = $scheduler->has_slots_booked_for_group(
-            $groupid,
-            false,
-            $scheduler->schedulermode === 'onetime'
-        );
-        $bookinglimit = $groupalreadybooked ? 0 : 1;
-    } else {
-        $bookinglimit = $scheduler->count_bookable_appointments($userid, false);
-    }
-
-    if ($bookinglimit == 0) {
-        $errormessage = get_string('selectedtoomany', 'scheduler', $bookinglimit);
-    } else {
-        // Leave out students who already have an appointment in this slot.
-        $existingstudents = [];
-        foreach ($slot->get_appointments() as $app) {
-            $existingstudents[] = $app->studentid;
-        }
-
-        $userstobook = array_diff($userstobook, $existingstudents);
-
-        $remaining = $slot->count_remaining_appointments();
-        // Too few places left; -1 means the slot has no limit.
-        if ($remaining >= 0 && $remaining < $requiredcapacity) {
-            if ($requiredcapacity > 1) {
-                $errormessage = get_string('notenoughplaces', 'scheduler');
-            } else {
-                $errormessage = get_string('slot_is_just_in_use', 'scheduler');
-            }
-        }
-    }
-
-    if ($errormessage) {
+    if ($errormessage !== '') {
         \core\notification::error($errormessage);
-        redirect($returnurl);
     }
 
-    // Create new appointment for each member of the group.
-    foreach ($userstobook as $studentid) {
-        $appointment = $slot->create_appointment();
-        $appointment->studentid = $studentid;
-        $appointment->bookinggroupid = max($groupid, 0);
-        $appointment->attended = 0;
-        $appointment->timecreated = time();
-        $appointment->timemodified = time();
-        $appointment->save();
-
-        if (($studentid == $userid) && $mform) {
-            $mform->save_booking_data($formdata, $appointment);
-        }
-
-        // A newly created booking cannot already have been attended.
-        $appointment->attended = 0;
-        $appointment->timemodified = time();
-        $appointment->save();
-
-        \mod_scheduler\event\booking_added::create_from_slot($slot)->trigger();
-
-        // Notify the teacher.
-        if ($scheduler->allownotifications) {
-            $student = $DB->get_record('user', ['id' => $appointment->studentid], '*', MUST_EXIST);
-            $teacher = $DB->get_record('user', ['id' => $slot->teacherid], '*', MUST_EXIST);
-            scheduler_messenger::send_slot_notification(
-                $slot,
-                'bookingnotification',
-                'applied',
-                $student,
-                $teacher,
-                $teacher,
-                $student,
-                $COURSE
-            );
-        }
-    }
-
-    $slot->save();
     redirect($returnurl);
 }
 
@@ -174,7 +75,7 @@ if ($action == 'bookingform') {
     require_once($CFG->dirroot . '/mod/scheduler/bookingform.php');
 
     require_sesskey();
-    require_capability('mod/scheduler:appoint', $context);
+    permissions_manager::require_holds('mod/scheduler:appoint', $context, (int) $USER->id);
 
     if (!$scheduler->is_booking_open()) {
         throw new moodle_exception('bookingnotopen', 'scheduler');
@@ -182,6 +83,13 @@ if ($action == 'bookingform') {
 
     $slotid = required_param('slotid', PARAM_INT);
     $slot = $scheduler->get_slot($slotid);
+
+    // The form shows the slot's details: only for a slot the student could book.
+    \mod_scheduler\local\booking::require_slot_bookable($scheduler, $slot, $USER->id);
+    if ($slot->count_remaining_appointments() == 0) {
+        \core\notification::error(get_string('slot_is_just_in_use', 'scheduler'));
+        redirect($returnurl);
+    }
 
     $actionurl = new moodle_url($returnurl, ['what' => 'bookingform', 'slotid' => $slotid]);
 
@@ -216,7 +124,7 @@ if ($action == 'bookingform') {
 
 if ($action == 'bookslot') {
     require_sesskey();
-    require_capability('mod/scheduler:appoint', $context);
+    permissions_manager::require_holds('mod/scheduler:appoint', $context, (int) $USER->id);
 
     // Reject this request if the user is required to go through a booking form.
     if ($scheduler->uses_bookingform()) {
@@ -235,7 +143,7 @@ if ($action == 'viewbooking') {
     require_once($CFG->dirroot . '/mod/scheduler/bookingform.php');
 
     require_sesskey();
-    require_capability('mod/scheduler:appoint', $context);
+    permissions_manager::require_holds('mod/scheduler:appoint', $context, (int) $USER->id);
 
     $appointmentid = required_param('appointmentid', PARAM_INT);
     [$slot, $appointment] = $scheduler->get_slot_appointment($appointmentid);
@@ -260,26 +168,9 @@ if ($action == 'editbooking') {
     require_once($CFG->dirroot . '/mod/scheduler/bookingform.php');
 
     require_sesskey();
-    require_capability('mod/scheduler:appoint', $context);
-
-    if (!$scheduler->is_booking_open()) {
-        throw new moodle_exception('bookingnotopen', 'scheduler');
-    }
-
-    if (!$scheduler->uses_studentdata()) {
-        throw new moodle_exception('error');
-    }
 
     $appointmentid = required_param('appointmentid', PARAM_INT);
-    [$slot, $appointment] = $scheduler->get_slot_appointment($appointmentid);
-
-    if ($appointment->studentid != $USER->id) {
-        throw new moodle_exception('nopermissions');
-    }
-
-    if (!$slot->is_in_bookable_period()) {
-        throw new moodle_exception('nopermissions');
-    }
+    [$slot, $appointment] = \mod_scheduler\local\booking::require_booking_editable($scheduler, $appointmentid, (int) $USER->id);
 
     $actionurl = new moodle_url($returnurl, ['what' => 'editbooking', 'appointmentid' => $appointmentid]);
 
@@ -289,7 +180,7 @@ if ($action == 'editbooking') {
     if ($mform->is_cancelled()) {
         redirect($returnurl);
     } else if ($formdata = $mform->get_data()) {
-        $mform->save_booking_data($formdata, $appointment);
+        \mod_scheduler\local\booking::update_booking($scheduler, $appointmentid, (int) $USER->id, $mform, $formdata);
         redirect($returnurl);
     } else {
         echo $output->header();
@@ -308,73 +199,10 @@ if ($action == 'editbooking') {
 
 if ($action == 'cancelbooking') {
     require_sesskey();
-    require_capability('mod/scheduler:appoint', $context);
+    permissions_manager::require_holds('mod/scheduler:appoint', $context, (int) $USER->id);
 
-    if (!$scheduler->is_booking_open()) {
-        throw new moodle_exception('bookingnotopen', 'scheduler');
-    }
-
-    // Get the request parameters.
     $slotid = required_param('slotid', PARAM_INT);
-    $slot = $scheduler->get_slot($slotid);
-    if (!$slot) {
-        throw new moodle_exception('error');
-    }
-
-    if (!$slot->is_in_bookable_period()) {
-        throw new moodle_exception('nopermissions');
-    }
-
-    $appointmentstocancel = [];
-
-    if ($appointgroup > 0) {
-        $groupmembers = $scheduler->get_available_students($appointgroup);
-
-        foreach ($slot->get_appointments() as $appointment) {
-            $bookinggroupid = (int) $appointment->bookinggroupid;
-
-            // Appointments that existed before bookinggroupid was added carry -1 (upgrade step 2026092200):
-            // they count as the group's when the student is a member.
-            $islegacygroupbooking = $bookinggroupid === -1
-                    && isset($groupmembers[$appointment->studentid]);
-
-            if ($bookinggroupid === (int) $appointgroup || $islegacygroupbooking) {
-                $appointmentstocancel[] = $appointment;
-            }
-        }
-    } else {
-        $appointment = $slot->get_student_appointment($USER->id);
-
-        if (
-                $appointment
-                && in_array((int) $appointment->bookinggroupid, [-1, 0], true)
-        ) {
-            $appointmentstocancel[] = $appointment;
-        }
-    }
-
-    foreach ($appointmentstocancel as $appointment) {
-        $appointmentdata = $appointment->get_data();
-        $scheduler->delete_appointment($appointment->id);
-
-        // Notify the teacher.
-        if ($scheduler->allownotifications) {
-            $student = $DB->get_record('user', ['id' => $USER->id]);
-            $teacher = $DB->get_record('user', ['id' => $slot->teacherid]);
-            scheduler_messenger::send_slot_notification(
-                $slot,
-                'bookingnotification',
-                'cancelled',
-                $student,
-                $teacher,
-                $teacher,
-                $student,
-                $COURSE
-            );
-        }
-
-        \mod_scheduler\event\booking_removed::create_from_slot($slot, $appointmentdata)->trigger();
-    }
+    \mod_scheduler\local\booking::cancel($scheduler, $slotid, (int) $USER->id, (int) $appointgroup);
 
     redirect($returnurl);
 }

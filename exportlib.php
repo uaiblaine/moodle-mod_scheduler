@@ -58,6 +58,17 @@ abstract class scheduler_export_field
     }
 
     /**
+     * The plain text of a stored HTML value: tags removed and entities decoded, since every canvas escapes a cell
+     * once itself (the HTML and PDF canvases through s()) and the others write it as text.
+     *
+     * @param string|null $html
+     * @return string
+     */
+    protected function plain_text($html): string {
+        return html_entity_decode(strip_tags((string) $html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    }
+
+    /**
      * Is the field available in this scheduler?
      *
      * @param scheduler $scheduler
@@ -171,6 +182,57 @@ abstract class scheduler_export_field
 }
 
 /**
+ * What a submitted export form asks for, as far as the user may have it.
+ *
+ * A posted field is kept only when it is available to the user here (identity fields, custom profile fields, notes);
+ * 'all' (every teacher's slots) requires {@see scheduler_permissions::can_see_all_slots()} and is then bounded by the
+ * groups the user may see. The user's own slots follow the active group of the page, as the slot list does.
+ *
+ * @param scheduler $scheduler
+ * @param \mod_scheduler\permission\scheduler_permissions $permissions permissions of the current user
+ * @param stdClass $data the submitted form data
+ * @param int $activegroup the result of groups_get_activity_group(), 0 for "all"
+ * @param mod_scheduler_renderer|null $renderer renderer set on every selected field
+ * @return stdClass with 'fields' (scheduler_export_field[]), 'userid' (int, 0 for every teacher), 'groups' (int or
+ *         int[], see {@see scheduler_export::build()}) and 'pageperteacher' (bool)
+ * @throws moodle_exception nopermissions when 'all' is posted without the right to see every slot
+ */
+function scheduler_export_request(
+    scheduler $scheduler,
+    \mod_scheduler\permission\scheduler_permissions $permissions,
+    stdClass $data,
+    int $activegroup,
+    ?mod_scheduler_renderer $renderer = null
+): stdClass {
+    global $USER;
+
+    $request = new stdClass();
+    $request->fields = [];
+    foreach (scheduler_get_export_fields($scheduler) as $field) {
+        $inputid = 'field-' . $field->get_id();
+        if (isset($data->{$inputid}) && $data->{$inputid} == 1 && $field->is_available($scheduler)) {
+            if ($renderer) {
+                $field->set_renderer($renderer);
+            }
+            $request->fields[] = $field;
+        }
+    }
+
+    $request->userid = (int) $USER->id;
+    $request->groups = $activegroup;
+    if (isset($data->includewhom) && $data->includewhom == 'all') {
+        $permissions->ensure($permissions->can_see_all_slots());
+        $request->userid = 0;
+        // In separate groups a user in no group gets the active group 0, which would otherwise export everyone.
+        $visible = \mod_scheduler\local\teacher\rules::for_current_user($scheduler)->get_visible_group_ids($activegroup);
+        $request->groups = $visible ?? 0;
+    }
+
+    $request->pageperteacher = isset($data->paging) && $data->paging == 'perteacher';
+    return $request;
+}
+
+/**
  * Get a list of all export fields available.
  *
  * @param scheduler $scheduler
@@ -190,13 +252,13 @@ function scheduler_get_export_fields(scheduler $scheduler) {
     $result[] = new scheduler_student_field('studentfirstname', 'firstname');
     $result[] = new scheduler_student_field('studentlastname', 'lastname');
     $result[] = new scheduler_student_field('studentemail', 'email', 0, true);
-    $result[] = new scheduler_student_field('studentusername', 'username');
+    $result[] = new scheduler_student_field('studentusername', 'username', 0, true);
     $result[] = new scheduler_student_field('studentidnumber', 'idnumber', 0, true);
 
     $pfields = profile_get_custom_fields();
     foreach ($pfields as $id => $field) {
         $type = $field->datatype;
-        $result[] = new scheduler_profile_field('profile_' . $type, $id, $type);
+        $result[] = new scheduler_profile_field('profile_' . $id, $id, $type);
     }
 
     $result[] = new scheduler_groups_single_field();
@@ -433,7 +495,8 @@ class scheduler_location_field extends scheduler_export_field
      * @return string the value of this field for the given data
      */
     public function get_value(slot $slot, $appointment) {
-        return format_string($slot->appointmentlocation);
+        // Plain text: each canvas escapes for its own format.
+        return format_string($slot->appointmentlocation, true, ['escape' => false]);
     }
 }
 
@@ -503,7 +566,8 @@ class scheduler_student_field extends scheduler_export_field
      * @param string $id export field id, e.g. 'studentemail'
      * @param mixed $studfield user record field to export, e.g. 'email', or 'fullname' for fullname()
      * @param int $typicalwidth column width in characters; 0 uses the length of the form label
-     * @param bool $idfield whether this is a user identity field, offered only with moodle/site:viewuseridentity
+     * @param bool $idfield whether this is a user identity field, offered only where
+     *        {@see \core_user\fields::get_identity_fields()} lists $studfield for the current user
      */
     public function __construct($id, $studfield, $typicalwidth = 0, $idfield = false) {
         $this->id = $id;
@@ -530,7 +594,8 @@ class scheduler_student_field extends scheduler_export_field
     }
 
     /**
-     * Is the field available in this scheduler? Identity fields need moodle/site:viewuseridentity.
+     * Is the field available in this scheduler? An identity field only when the site shows it as user identity
+     * and the current user holds moodle/site:viewuseridentity in the activity.
      *
      * @param scheduler $scheduler
      * @return bool
@@ -540,8 +605,8 @@ class scheduler_student_field extends scheduler_export_field
             return true;
         }
 
-        $ctx = $scheduler->get_context();
-        return has_capability('moodle/site:viewuseridentity', $ctx);
+        $identity = \core_user\fields::get_identity_fields($scheduler->get_context());
+        return in_array($this->studfield, $identity, true);
     }
 
     /**
@@ -655,6 +720,16 @@ class scheduler_profile_field extends scheduler_export_field
     }
 
     /**
+     * The column header as plain text; get_header() stays escaped for the export form's label.
+     *
+     * @param scheduler $scheduler the scheduler instance in question
+     * @return array the header for this field
+     */
+    public function get_headers(scheduler $scheduler) {
+        return [format_string($this->field->field->name, true, ['escape' => false])];
+    }
+
+    /**
      * Retrieve the value of this field in a particular data record
      *
      * @param slot $slot the scheduler slot to get data from
@@ -673,7 +748,7 @@ class scheduler_profile_field extends scheduler_export_field
         $this->field->load_data();
         if ($this->field->is_visible()) {
             $content = $this->field->display_data();
-            return strip_tags($content);
+            return $this->plain_text($content);
         }
 
         return '';
@@ -778,7 +853,7 @@ class slotnotes_field extends scheduler_export_field
      * @return string the value of this field for the given data
      */
     public function get_value(slot $slot, $appointment) {
-        return strip_tags($slot->notes);
+        return $this->plain_text($slot->notes);
     }
 }
 
@@ -850,7 +925,7 @@ class scheduler_appointmentnote_field extends scheduler_export_field
             return '';
         }
 
-        return strip_tags($appointment->appointmentnote);
+        return $this->plain_text($appointment->appointmentnote);
     }
 }
 
@@ -922,7 +997,7 @@ class scheduler_teachernote_field extends scheduler_export_field
             return '';
         }
 
-        return strip_tags($appointment->teachernote);
+        return $this->plain_text($appointment->teachernote);
     }
 }
 
@@ -994,7 +1069,7 @@ class scheduler_studentnote_field extends scheduler_export_field
             return '';
         }
 
-        return strip_tags($appointment->studentnote);
+        return $this->plain_text($appointment->studentnote);
     }
 }
 
@@ -1187,7 +1262,7 @@ class scheduler_groups_single_field extends scheduler_export_field
         $groups = groups_get_user_groups($scheduler->courseid, $appointment->studentid);
         $groupingid = $scheduler->get_cm()->groupingid;
         $gn = [];
-        foreach ($groups[$groupingid] as $groupid) {
+        foreach ($groups[$groupingid] ?? [] as $groupid) {
             $gn[] = groups_get_group_name($groupid);
         }
 
@@ -1264,7 +1339,7 @@ class scheduler_groups_multi_field extends scheduler_export_field
     public function get_headers(scheduler $scheduler) {
         $result = [];
         foreach ($this->coursegroups as $group) {
-            $result[] = $group->name;
+            $result[] = format_string($group->name, true, ['escape' => false]);
         }
 
         return $result;
@@ -1291,7 +1366,7 @@ class scheduler_groups_multi_field extends scheduler_export_field
      */
     public function get_values(slot $slot, $appointment) {
         if (! $appointment instanceof appointment) {
-            return '';
+            return array_fill(0, count($this->coursegroups), '');
         }
 
         $usergroups = groups_get_user_groups($slot->get_scheduler()->courseid, $appointment->studentid)[0];
@@ -1810,13 +1885,14 @@ class scheduler_html_canvas extends scheduler_cached_text_canvas
 
         $o = '';
 
+        // Titles and cells are plain text.
         if ($usetitle && $this->title) {
-            $o .= html_writer::tag('h1', $this->title);
+            $o .= html_writer::tag('h1', s($this->title));
         }
 
         foreach ($this->pages as $page) {
             if ($page->title) {
-                $o .= html_writer::tag('h2', $page->title);
+                $o .= html_writer::tag('h2', s($page->title));
             }
 
             // Find extent of the table.
@@ -1845,7 +1921,7 @@ class scheduler_html_canvas extends scheduler_cached_text_canvas
                     $cell = new html_table_cell('');
                     $text = '';
                     if (isset($page->cells[$row][$col])) {
-                        $text = $page->cells[$row][$col];
+                        $text = s($page->cells[$row][$col]);
                     }
 
                     if (isset($page->formats[$row][$col])) {
@@ -1864,7 +1940,7 @@ class scheduler_html_canvas extends scheduler_cached_text_canvas
                         $cell->colspan = $span;
                     }
 
-                    if ($row == 0 & $relwidths[$col] > 0) {
+                    if ($row == 0 && $relwidths[$col] > 0) {
                         $cell->width = $relwidths[$col] . '%';
                     }
 
@@ -2008,7 +2084,7 @@ class scheduler_pdf_canvas extends scheduler_cached_text_canvas
         foreach ($this->pages as $page) {
             $doc->AddPage();
             if ($page->title) {
-                $doc->writeHtml('<h2>' . $page->title . '</h2>');
+                $doc->writeHtml('<h2>' . s($page->title) . '</h2>');
             }
 
             // Find extent of the table.
@@ -2105,8 +2181,9 @@ class scheduler_export
      * @param array $fields the fields to include
      * @param string $mode output mode: 'onelineperslot', 'onelineperappointment' or 'appointmentsgrouped'
      * @param int $userid id of the teacher to export for, 0 if slots for all teachers are exported
-     * @param int $groupid group id, 0 if none: only slots whose teacher is a member, and only appointments of
-     *        students who are members, are exported
+     * @param int|array $groupid group id, 0 if none: only slots whose teacher is a member, and only appointments of
+     *        students who are members, are exported; an array of group ids does the same for any of those groups,
+     *        and an empty array exports no slot
      * @param mixed $timerange 0 for all slots, 1 for slots starting in the future, 2 for past slots
      * @param bool $includeempty whether to include slots without appointments
      * @param bool $pageperteacher whether one page should be used for each teacher
@@ -2121,26 +2198,58 @@ class scheduler_export
         $includeempty,
         $pageperteacher
     ) {
-        if ($groupid) {
-            $this->studfilter = array_keys(groups_get_members($groupid, 'u.id'));
+        $groupids = is_array($groupid) ? array_map('intval', $groupid) : ($groupid ? [(int) $groupid] : null);
+        if ($groupids !== null) {
+            $this->studfilter = [];
+            foreach ($groupids as $gid) {
+                $this->studfilter = array_merge($this->studfilter, array_keys(groups_get_members($gid, 'u.id')));
+            }
         }
 
-        $this->canvas->set_title(format_string($scheduler->name));
+        $this->canvas->set_title(format_string($scheduler->name, true, ['escape' => false]));
         if ($userid) {
-            $slots = $scheduler->get_slots_for_teacher($userid, $groupid, '', '', $timerange);
+            $slots = $this->fetch_slots($scheduler, (int) $userid, $groupids, $timerange);
             $this->build_page($scheduler, $fields, $slots, $mode, $includeempty);
         } else if ($pageperteacher) {
             $teachers = $scheduler->get_teachers();
             foreach ($teachers as $teacher) {
-                $slots = $scheduler->get_slots_for_teacher($teacher->id, $groupid, '', '', $timerange);
+                $slots = $this->fetch_slots($scheduler, (int) $teacher->id, $groupids, $timerange);
                 $title = fullname($teacher);
                 $this->canvas->start_page($title);
                 $this->build_page($scheduler, $fields, $slots, $mode, $includeempty);
             }
         } else {
-            $slots = $scheduler->get_slots_for_group($groupid, '', '', $timerange);
+            $slots = $this->fetch_slots($scheduler, 0, $groupids, $timerange);
             $this->build_page($scheduler, $fields, $slots, $mode, $includeempty);
         }
+    }
+
+    /**
+     * The slots of a teacher, or of every teacher, whose teacher is a member of one of the groups.
+     *
+     * @param scheduler $scheduler
+     * @param int $teacherid 0 for every teacher
+     * @param int[]|null $groupids null for no group condition; empty for no slot
+     * @param mixed $timerange see build()
+     * @return slot[] by start time
+     */
+    protected function fetch_slots(scheduler $scheduler, int $teacherid, ?array $groupids, $timerange): array {
+        if ($groupids === null) {
+            return $scheduler->get_slots_for_teacher($teacherid, 0, '', '', $timerange);
+        }
+
+        $slots = [];
+        foreach ($groupids as $gid) {
+            foreach ($scheduler->get_slots_for_teacher($teacherid, $gid, '', '', $timerange) as $slot) {
+                $slots[(int) $slot->id] = $slot;
+            }
+        }
+        if (count($groupids) > 1) {
+            uasort($slots, function ($a, $b) {
+                return [$a->starttime, $a->duration, $a->teacherid] <=> [$b->starttime, $b->duration, $b->teacherid];
+            });
+        }
+        return array_values($slots);
     }
 
     /**
@@ -2175,7 +2284,11 @@ class scheduler_export
 
         // Output the data rows.
         foreach ($slots as $slot) {
-            $appts = $slot->get_appointments($this->studfilter);
+            $appts = $slot->get_appointments();
+            if ($this->studfilter !== null) {
+                // An empty filter keeps no appointment, unlike slot::get_appointments() which reads it as none.
+                $appts = array_values(array_filter($appts, fn($app) => in_array($app->studentid, $this->studfilter)));
+            }
             if ($mode == 'appointmentsgrouped') {
                 if ($appts || $includeempty) {
                     $this->write_row_summary($row, $slot, $fields);
@@ -2227,8 +2340,12 @@ class scheduler_export
             if ($includeslotfields || $field->get_group() != 'slot') {
                 if ($multiple && $field->get_group() != 'slot') {
                     $value = get_string('multiple', 'scheduler');
-                    $this->canvas->write_string($row, $col, $value);
-                    $col++;
+                    $numcols = $field->get_num_columns($slot->get_scheduler());
+                    for ($i = 0; $i < $numcols; $i++) {
+                        $this->canvas->write_string($row, $col + $i, $value);
+                    }
+
+                    $col = $col + $numcols;
                 } else {
                     $numcols = $field->get_num_columns($slot->get_scheduler());
                     $values = $field->get_values($slot, $appointment);
@@ -2258,7 +2375,7 @@ class scheduler_export
             if ($field->get_group() == 'slot') {
                 $strs[] = $field->get_value($slot, null);
             } else {
-                $cols++;
+                $cols += $field->get_num_columns($slot->get_scheduler());
             }
         }
 

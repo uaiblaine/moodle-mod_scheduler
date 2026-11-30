@@ -1,0 +1,2 @@
+# A group restriction is not applied to the rows.
+s~\n        \[\$insql, \$params\] = \$DB->get_in_or_equal\(\$groupids, SQL_PARAMS_NAMED, 'stgrp'\);\n        \$sql = "EXISTS \(SELECT 1 FROM \{groups_members\} gm WHERE gm\.userid = \$usercolumn AND gm\.groupid \$insql\)";~\n        [\$insql, \$params] = \$DB->get_in_or_equal(\$groupids, SQL_PARAMS_NAMED, 'stgrp');\n        \$sql = "(1 = 1 OR EXISTS (SELECT 1 FROM {groups_members} gm WHERE gm.userid = \$usercolumn AND gm.groupid \$insql))";~s;

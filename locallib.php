@@ -196,7 +196,7 @@ class scheduler_file_info extends file_info
     protected $areas;
     /** @var string File area to browse */
     protected $filearea;
-    /** @var scheduler The scheduler that this file area refers to */
+    /** @var \mod_scheduler\model\scheduler The scheduler that this file area refers to */
     protected $scheduler;
 
     /**
@@ -215,7 +215,7 @@ class scheduler_file_info extends file_info
         $this->cm       = $cm;
         $this->areas    = $areas;
         $this->filearea = $filearea;
-        $this->scheduler = scheduler::load_by_coursemodule_id($cm->id);
+        $this->scheduler = \mod_scheduler\model\scheduler::load_by_coursemodule_id($cm->id);
     }
 
     /**
@@ -353,9 +353,11 @@ class scheduler_file_info extends file_info
 /**
  * Creates a course group for the specified slot and scheduler.
  *
- * Returns the slot's existing group when scheduler_slots.coursegroupid still points to a group of the course;
- * otherwise creates one, named by {@see scheduler_create_coursegroupname()}, and stores its id in the slot row.
- * The check and the creation run under a core lock per slot.
+ * Returns the slot's existing group when scheduler_slots.coursegroupid points to a group the plugin generated
+ * ({@see \mod_scheduler\course_group_helper::is_generated_group()}); otherwise creates one, named by
+ * {@see scheduler_create_coursegroupname()} and carrying the plugin's id number, and stores its id in the slot row.
+ * A group the slot named but the plugin did not generate is left as it is. The check and the creation run under
+ * a core lock per slot.
  *
  * @param object $slot slot record or model with id, schedulerid and starttime; its coursegroupid is set on return
  * @return int The ID of the slot's course group.
@@ -378,8 +380,8 @@ function scheduler_create_coursegroup($slot) {
     try {
         $scheduler = $DB->get_record('scheduler', ['id' => $slot->schedulerid], 'name,course', MUST_EXIST);
         // Check whether the group already exists.
-        $groupid = $DB->get_field('scheduler_slots', 'coursegroupid', ['id' => $slot->id], MUST_EXIST);
-        if ($groupid && $DB->record_exists('groups', ['id' => $groupid, 'courseid' => $scheduler->course])) {
+        $groupid = (int) $DB->get_field('scheduler_slots', 'coursegroupid', ['id' => $slot->id], MUST_EXIST);
+        if (\mod_scheduler\course_group_helper::is_generated_group($groupid, (int) $scheduler->course)) {
             $slot->coursegroupid = $groupid;
             return $groupid;
         }
@@ -387,6 +389,7 @@ function scheduler_create_coursegroup($slot) {
         $group = new stdClass();
         $group->courseid = $scheduler->course;
         $group->name = scheduler_create_coursegroupname($scheduler->name, $slot->starttime, $slot->id);
+        $group->idnumber = \mod_scheduler\course_group_helper::generated_idnumber((int) $scheduler->course, (int) $slot->id);
         $time = time();
         $group->timecreated = $time;
         $group->timemodified = $time;

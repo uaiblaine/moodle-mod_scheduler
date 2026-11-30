@@ -41,7 +41,8 @@ function scheduler_get_user_fields($user, $context) {
 
     $fields = [];
 
-    if (has_capability('moodle/site:viewuseridentity', $context)) {
+    // Email only where core would show it: an identity field of the site that the viewer may see in this context.
+    if (in_array('email', \core_user\fields::get_identity_fields($context, false), true)) {
         $emailfield = new stdClass();
         $fields[] = $emailfield;
         $emailfield->title = get_string('email');

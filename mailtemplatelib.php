@@ -44,6 +44,8 @@ class scheduler_messenger
      * @return string
      */
     protected static function get_message_language($user, $course) {
+        global $CFG;
+
         if ($course && ! empty($course->id) && $course->id != SITEID && !empty($course->lang)) {
             // Course language overrides user language.
             $return = $course->lang;

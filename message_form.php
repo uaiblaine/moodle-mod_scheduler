@@ -47,7 +47,9 @@ class scheduler_message_form extends moodleform
      *
      * @param string $action
      * @param scheduler $scheduler scheduler in whose context the messages are sent
-     * @param object $customdata Keys: 'recipients' (user records, required); 'subject' and 'body' (optional defaults).
+     * @param object $customdata Keys: 'recipients' (user records, required), already checked by
+     *        {@see \mod_scheduler\local\teacher\rules::require_message_recipients()}; 'showemails' (bool, from
+     *        {@see \mod_scheduler\local\teacher\rules::can_show_recipient_emails()}); 'subject' and 'body' (optional).
      */
     public function __construct($action, scheduler $scheduler, $customdata = null) {
         $this->scheduler = $scheduler;
@@ -66,20 +68,20 @@ class scheduler_message_form extends moodleform
         $recipients = $this->_customdata['recipients'];
         foreach ($recipients as $recipient) {
             $inputid = 'recipient[' . $recipient->id . ']';
-            $label = fullname($recipient);
+            $label = s(fullname($recipient));
             $checkboxes[] = $mform->createElement('checkbox', $inputid, '', $label);
             $mform->setDefault($inputid, true);
         }
 
         $mform->addGroup($checkboxes, 'recipients', get_string('recipients', 'scheduler'), null, false);
 
-        if (get_config('mod_scheduler', 'showemailplain')) {
+        if (!empty($this->_customdata['showemails'])) {
             $maillist = [];
             foreach ($recipients as $recipient) {
                 $maillist[] = trim($recipient->email);
             }
 
-            $maildisplay = html_writer::div(implode(', ', $maillist));
+            $maildisplay = html_writer::div(s(implode(', ', $maillist)));
             $mform->addElement('html', $maildisplay);
         }
 

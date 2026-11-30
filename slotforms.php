@@ -25,8 +25,10 @@
 defined('MOODLE_INTERNAL') || die();
 
 use mod_scheduler\course_group_helper;
+use mod_scheduler\local\teacher\rules;
 use mod_scheduler\model\scheduler;
 use mod_scheduler\model\slot;
+use mod_scheduler\permission\permissions_manager;
 
 require_once($CFG->libdir . '/formslib.php');
 
@@ -121,7 +123,9 @@ abstract class scheduler_slotform_base extends moodleform
         $mform->addHelpButton('meetingurl', 'meetingurl', 'scheduler');
 
         // Choose the teacher (if allowed).
-        if (has_capability('mod/scheduler:canscheduletootherteachers', $this->scheduler->get_context())) {
+        $context = $this->scheduler->get_context();
+        $canschedule = permissions_manager::holds('mod/scheduler:canscheduletootherteachers', $context, (int) $USER->id);
+        if ($canschedule) {
             $teachername = s($this->scheduler->get_teacher_name());
             $teachers = $this->scheduler->get_available_teachers();
             $teachersmenu = [];
@@ -216,12 +220,9 @@ abstract class scheduler_slotform_base extends moodleform
         $meetingurl = $data['meetingurl'] ?? '';
 
         if ($meetingurl != '') {
-            if (\core_text::strlen($meetingurl) > 2048) {
+            if (\core_text::strlen($meetingurl) > \mod_scheduler\local\meeting_url::MAX_LENGTH) {
                 $errors['meetingurl'] = get_string('meetingurltoolong', 'scheduler');
-            } else if (
-                !preg_match('~^https?://~i', $meetingurl) ||
-                clean_param($meetingurl, PARAM_URL) !== $meetingurl
-            ) {
+            } else if (\mod_scheduler\local\meeting_url::clean($meetingurl) !== $meetingurl) {
                 $errors['meetingurl'] = get_string('invalidmeetingurl', 'scheduler');
             }
         }
@@ -414,15 +415,20 @@ class scheduler_editslot_form extends scheduler_slotform_base
         global $output;
 
         $errors = parent::validation($data, $files);
+        $rules = rules::for_current_user($this->scheduler);
 
         // Disabled autocomplete fields can export a one-element array.
         $studentids = [];
         for ($i = 0; $i < $data['appointment_repeats']; $i++) {
-            $studentid = $data['studentid'][$i] ?? 0;
-            if (is_array($studentid)) {
-                $studentid = reset($studentid);
+            $studentids[$i] = self::posted_student($data['studentid'][$i] ?? 0);
+        }
+
+        // A new appointment takes only a student the teacher is offered; the student of an existing one is frozen.
+        for ($i = 0; $i < $data['appointment_repeats']; $i++) {
+            $isnew = empty($data['appointid'][$i]) && empty($data['deletestudent'][$i]);
+            if ($isnew && $studentids[$i] > 0 && !$rules->is_schedulable_student($studentids[$i])) {
+                $errors['studgroup[' . $i . ']'] = get_string('invaliduser', 'error');
             }
-            $studentids[$i] = (int)$studentid;
         }
 
         // Check number of appointments vs exclusivity.
@@ -464,12 +470,20 @@ class scheduler_editslot_form extends scheduler_slotform_base
             }
         }
 
-        if (!isset($data['ignoreconflicts'])) {
+        $teacherid = 0;
+        try {
+            $existing = $this->slotid ? $this->scheduler->get_slot($this->slotid) : null;
+            $teacherid = $rules->resolve_slot_teacher($data['teacherid'] ?? 0, $existing);
+        } catch (\moodle_exception $e) {
+            $errors['teacherid'] = $e->getMessage();
+        }
+
+        if (!isset($data['ignoreconflicts']) && $teacherid) {
             /* Avoid overlapping slots by warning the user */
             $conflicts = $this->scheduler->get_conflicts(
                 $data['starttime'],
                 $data['starttime'] + $data['duration'] * 60,
-                $data['teacherid'],
+                $teacherid,
                 0,
                 SCHEDULER_ALL,
                 $this->slotid
@@ -477,7 +491,7 @@ class scheduler_editslot_form extends scheduler_slotform_base
 
             if (count($conflicts) > 0) {
                 $cl = new scheduler_conflict_list();
-                $cl->add_conflicts($conflicts);
+                $cl->add_conflicts($rules->visible_conflicts($conflicts, (int) $teacherid));
 
                 $msg = get_string('slotwarning', 'scheduler');
                 $msg .= $output->render($cl);
@@ -488,6 +502,19 @@ class scheduler_editslot_form extends scheduler_slotform_base
         }
 
         return $errors;
+    }
+
+    /**
+     * The student id of one appointment row; a disabled autocomplete exports a one-element array.
+     *
+     * @param mixed $value posted value
+     * @return int
+     */
+    protected static function posted_student($value): int {
+        if (is_array($value)) {
+            $value = reset($value);
+        }
+        return (int) $value;
     }
 
     /**
@@ -572,25 +599,68 @@ class scheduler_editslot_form extends scheduler_slotform_base
 
     /**
      * Save a slot object, updating it with data from the form
+     *
+     * The teacher, the students of new appointments, the booking group and the appointments named are checked
+     * against what this user is offered before anything is written.
+     *
      * @param int $slotid
      * @param mixed $data form data
      * @return slot the updated slot
+     * @throws moodle_exception nopermissions, invaliduser, invalidgroupid or invalidrecord on a refused value
      */
     public function save_slot($slotid, $data) {
+        // Appointments are added, removed and marked attended here: under the booking lock, with the slot read inside it.
+        return \mod_scheduler\local\booking::with_lock($this->scheduler, function () use ($slotid, $data) {
+            return $this->save_slot_locked($slotid, $data);
+        });
+    }
+
+    /**
+     * The checks and writes of {@see save_slot()}, run while the booking lock is held.
+     *
+     * @param int $slotid
+     * @param mixed $data form data
+     * @return slot the updated slot
+     * @throws moodle_exception see {@see save_slot()}
+     */
+    private function save_slot_locked($slotid, $data) {
 
         $context = $this->scheduler->get_context();
+        $rules = rules::for_current_user($this->scheduler);
 
         if ($slotid) {
-            $slot = slot::load_by_id($slotid, $this->scheduler);
+            $slot = $this->scheduler->get_slot($slotid);
+            $rules->require_editable_slot($slot);
         } else {
             $slot = new slot($this->scheduler);
+            $rules->require_can_add_slots();
         }
+
+        $teacherid = $rules->resolve_slot_teacher($data->teacherid ?? 0, $slotid ? $slot : null);
+        $bookinggroupid = (int) ($data->bookinggroupid ?? 0);
+        if ($bookinggroupid) {
+            $rules->require_schedulable_group($bookinggroupid);
+        }
+
+        $studentids = [];
+        $newstudents = [];
+        for ($i = 0; $i < $data->appointment_repeats; $i++) {
+            $studentids[$i] = self::posted_student($data->studentid[$i] ?? 0);
+            $appointid = (int) ($data->appointid[$i] ?? 0);
+            if ($appointid && !$slot->get_appointment($appointid)) {
+                throw new moodle_exception('invalidrecord', 'error', '', 'scheduler_appointment');
+            }
+            if (!$appointid && empty($data->deletestudent[$i]) && $studentids[$i] > 0) {
+                $newstudents[] = $studentids[$i];
+            }
+        }
+        $rules->require_schedulable_students($newstudents);
 
         // Set data fields from input form.
         $slot->starttime = $data->starttime;
         $slot->duration = $data->duration;
         $slot->exclusivity = $data->exclusivityenable ? $data->exclusivity : 0;
-        $slot->teacherid = $data->teacherid;
+        $slot->teacherid = $teacherid;
         $slot->appointmentlocation = $data->appointmentlocation;
         $slot->visibility = $data->visibility;
         $slot->meetingurl = $data->meetingurl;
@@ -608,7 +678,7 @@ class scheduler_editslot_form extends scheduler_slotform_base
             $context->id,
             'mod_scheduler',
             'slotnote',
-            $slotid,
+            $slot->id,
             $this->noteoptions,
             $editor['text']
         );
@@ -617,20 +687,21 @@ class scheduler_editslot_form extends scheduler_slotform_base
         $currentapps = $slot->get_appointments();
         $removedappointments = [];
         for ($i = 0; $i < $data->appointment_repeats; $i++) {
-            if ($data->deletestudent[$i] != 0) {
-                if ($data->appointid[$i]) {
-                    $app = $slot->get_appointment($data->appointid[$i]);
+            $appointid = (int) ($data->appointid[$i] ?? 0);
+            if (!empty($data->deletestudent[$i])) {
+                if ($appointid) {
+                    $app = $slot->get_appointment($appointid);
                     $removedappointments[] = $app->get_data();
                     $slot->remove_appointment($app);
                 }
-            } else if ($data->studentid[$i] > 0) {
+            } else if ($studentids[$i] > 0) {
                 $app = null;
-                if ($data->appointid[$i]) {
-                    $app = $slot->get_appointment($data->appointid[$i]);
+                if ($appointid) {
+                    $app = $slot->get_appointment($appointid);
                 } else {
                     $app = $slot->create_appointment();
-                    $app->studentid = $data->studentid[$i];
-                    $app->bookinggroupid = $data->bookinggroupid ?? 0;
+                    $app->studentid = $studentids[$i];
+                    $app->bookinggroupid = $bookinggroupid;
                     $app->timecreated = time();
                     $app->save();
                 }

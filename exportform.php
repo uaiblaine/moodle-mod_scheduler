@@ -25,6 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 use mod_scheduler\model\scheduler;
+use mod_scheduler\permission\scheduler_permissions;
 
 require_once($CFG->libdir . '/formslib.php');
 require_once($CFG->dirroot . '/mod/scheduler/exportlib.php');
@@ -59,6 +60,7 @@ class scheduler_export_form extends moodleform
      * Form definition
      */
     protected function definition() {
+        global $USER;
 
         $mform = $this->_form;
 
@@ -97,7 +99,9 @@ class scheduler_export_form extends moodleform
         $mform->setDefault('content', 'onelineperappointment');
         $mform->addHelpButton('contentgroup', 'contentformat', 'scheduler');
 
-        if (has_capability('mod/scheduler:canseeotherteachersbooking', $this->scheduler->get_context())) {
+        // The same rule export.php enforces on the posted 'all'.
+        $permissions = new scheduler_permissions($this->scheduler->get_context(), (int) $USER->id);
+        if ($permissions->can_see_all_slots()) {
             $selopt = ['me' => get_string('myself', 'scheduler'),
                 'all' => get_string('everyone', 'scheduler'), ];
             $mform->addElement('select', 'includewhom', get_string('includeslotsfor', 'scheduler'), $selopt);

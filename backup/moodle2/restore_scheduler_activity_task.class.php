@@ -58,7 +58,13 @@ class restore_scheduler_activity_task extends restore_activity_task
     public static function define_decode_contents() {
         $contents = [];
 
-        $contents[] = new restore_decode_content('scheduler', ['intro'], 'scheduler');
+        $contents[] = new restore_decode_content('scheduler', ['intro', 'bookinginstructions'], 'scheduler');
+        $contents[] = new restore_decode_content('scheduler_slots', ['notes'], 'scheduler_slot');
+        $contents[] = new restore_decode_content(
+            'scheduler_appointment',
+            ['appointmentnote', 'teachernote', 'studentnote'],
+            'scheduler_appointment'
+        );
 
         return $contents;
     }

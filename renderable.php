@@ -83,6 +83,7 @@ class scheduler_slot_table implements renderable
      * @param bool $cancancel whether the user can cancel the appointment
      * @param bool $canedit whether the user can edit the slot/appointment
      * @param bool $canview whether the user can view the appointment
+     * @param bool $showteachernote whether this row may show the confidential teacher note, when the table shows them
      */
     public function add_slot(
         slot $slotmodel,
@@ -90,7 +91,8 @@ class scheduler_slot_table implements renderable
         $otherstudents,
         $cancancel = false,
         $canedit = false,
-        $canview = false
+        $canview = false,
+        $showteachernote = true
     ) {
         $slot = new stdClass();
         $slot->slotid = $slotmodel->id;
@@ -112,7 +114,7 @@ class scheduler_slot_table implements renderable
             $slot->appointmentnoteformat = $appointmentmodel->appointmentnoteformat;
         }
 
-        if ($this->scheduler->uses_teachernotes() && $this->showteachernotes) {
+        if ($this->scheduler->uses_teachernotes() && $this->showteachernotes && $showteachernote) {
             $slot->teachernote = $appointmentmodel->teachernote;
             $slot->teachernoteformat = $appointmentmodel->teachernoteformat;
         }

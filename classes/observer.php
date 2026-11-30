@@ -70,7 +70,8 @@ class observer {
     /**
      * Removes the student of a cancelled booking from the slot's generated course group.
      *
-     * Events triggered without the cancelled appointment's data in 'other' are ignored.
+     * {@see \mod_scheduler\model\appointment::delete()} already does this on every deletion path; removing a
+     * member twice is harmless. Events triggered without the cancelled appointment's data in 'other' are ignored.
      *
      * @param event\booking_removed $event
      * @return void

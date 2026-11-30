@@ -560,5 +560,24 @@ function xmldb_scheduler_upgrade($oldversion = 0) {
 
         upgrade_mod_savepoint(true, 2026102300, 'scheduler');
     }
+
+    if ($oldversion < 2026113001) {
+        // Files of appointments that were deleted without them, students' uploads among them.
+        \mod_scheduler\local\appointment_files::delete_orphans(function () {
+            upgrade_set_timeout();
+        });
+
+        // Meeting links the slot form would refuse (javascript:, data:, relative) are emptied.
+        \mod_scheduler\local\meeting_url::clean_stored(function () {
+            upgrade_set_timeout();
+        });
+
+        // Course groups generated before they carried the plugin's id number get it, so that slot deletion and
+        // bookings keep changing them; a group the plugin did not generate is never given it.
+        \mod_scheduler\course_group_helper::mark_legacy_generated_groups();
+
+        upgrade_mod_savepoint(true, 2026113001, 'scheduler');
+    }
+
     return true;
 }

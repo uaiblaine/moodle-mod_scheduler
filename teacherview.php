@@ -24,19 +24,27 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+use mod_scheduler\permission\permissions_manager;
+use mod_scheduler\local\teacher\rules;
 use mod_scheduler\model\scheduler;
 
 /**
  * Print a menu of the existing slots a student or a group can be booked into.
  *
+ * Only slots the teacher may edit are offered, since choosing one opens its edit form.
+ *
  * @param scheduler $scheduler
+ * @param rules $rules the teacher's rules in this scheduler
  * @param int $studentid student to schedule; 0 when scheduling a group
  * @param int $groupid group to schedule; 0 when scheduling a single student
  */
-function scheduler_print_schedulebox(scheduler $scheduler, $studentid, $groupid = 0) {
+function scheduler_print_schedulebox(scheduler $scheduler, rules $rules, $studentid, $groupid = 0) {
     global $output;
 
-    $availableslots = $scheduler->get_slots_available_to_student($studentid);
+    $availableslots = array_filter(
+        $scheduler->get_slots_available_to_student($studentid),
+        fn($slot) => $rules->can_edit_slot($slot)
+    );
 
     $startdatemem = '';
     $starttimemem = '';
@@ -78,6 +86,9 @@ function scheduler_print_schedulebox(scheduler $scheduler, $studentid, $groupid 
     }
 }
 
+$rules = new rules($scheduler, $permissions, (int) $USER->id);
+$subpage = $rules->resolve_subpage($subpage);
+
 // Load group restrictions.
 $groupmode = groups_get_activity_groupmode($cm);
 $currentgroup = false;
@@ -92,7 +103,7 @@ if ($groupmode) {
 // $groupsicansee contains all groups that a teacher potentially has access to.
 // $groupsicurrentlysee may be restricted by the user to one group, using the drop-down box.
 $userfilter = $USER->id;
-if (has_capability('moodle/site:accessallgroups', $context)) {
+if (permissions_manager::holds('moodle/site:accessallgroups', $context, (int) $USER->id)) {
     $userfilter = 0;
 }
 
@@ -115,10 +126,7 @@ if ($groupmode) {
 }
 
 // Find groups which the current teacher can schedule as a group ($groupsicanschedule).
-$groupsicanschedule = [];
-if ($scheduler->is_group_scheduling_enabled()) {
-    $groupsicanschedule = groups_get_all_groups($COURSE->id, $userfilter, $scheduler->bookingrouping);
-}
+$groupsicanschedule = $rules->get_schedulable_groups();
 
 // Find groups which can book an appointment with the current teacher ($groupsthatcanseeme).
 
@@ -144,12 +152,13 @@ $PAGE->set_url($viewurl);
 if ($action != 'view') {
     require_once($CFG->dirroot . '/mod/scheduler/slotforms.php');
     require_once($CFG->dirroot . '/mod/scheduler/teacherview.controller.php');
+
+    // The screens below act on what this check returns; it refuses before any output.
+    $screen = scheduler_teacher_require_screen($action, $subaction, $scheduler, $permissions, $rules);
 }
 
 /************************************ View : New single slot form ****************************************/
 if ($action == 'addslot') {
-    $permissions->ensure($permissions->can_edit_own_slots());
-
     $actionurl = new moodle_url($baseurl, ['what' => 'addslot']);
 
     if (!$scheduler->has_available_teachers()) {
@@ -180,10 +189,8 @@ if ($action == 'addslot') {
 
 /************************************ View : Update single slot form ****************************************/
 if ($action == 'updateslot') {
-    $slotid = required_param('slotid', PARAM_INT);
-    $slot = $scheduler->get_slot($slotid);
-    $permissions->ensure($permissions->can_edit_slot($slot));
-
+    $slot = $screen->slot;
+    $slotid = (int) $slot->id;
 
     if ($slot->starttime % 300 !== 0 || $slot->duration % 5 !== 0) {
         $timeoptions = ['step' => 1, 'optional' => false];
@@ -220,8 +227,6 @@ if ($action == 'updateslot') {
 
 /************************************ Add session multiple slots form ****************************************/
 if ($action == 'addsession') {
-    $permissions->ensure($permissions->can_edit_own_slots());
-
     $actionurl = new moodle_url($baseurl, ['what' => 'addsession']);
 
     if (!$scheduler->has_available_teachers()) {
@@ -245,14 +250,14 @@ if ($action == 'addsession') {
 
 /************************************ Schedule a student form ***********************************************/
 if ($action == 'schedule') {
-    $permissions->ensure($permissions->can_edit_own_slots());
+    $student = $screen->student;
+    $studentid = (int) $student->id;
 
     echo $output->header();
 
     if ($subaction == 'dochooseslot') {
-        $slotid = required_param('slotid', PARAM_INT);
-        $slot = $scheduler->get_slot($slotid);
-        $studentid = required_param('studentid', PARAM_INT);
+        $slot = $screen->slot;
+        $slotid = (int) $slot->id;
 
         $actionurl = new moodle_url($baseurl, ['what' => 'updateslot', 'slotid' => $slotid]);
 
@@ -271,9 +276,6 @@ if ($action == 'schedule') {
         echo $output->heading(get_string('updatesingleslot', 'scheduler'), 2);
         $mform->display();
     } else if (empty($subaction)) {
-        $studentid = required_param('studentid', PARAM_INT);
-        $student = $DB->get_record('user', ['id' => $studentid], '*', MUST_EXIST);
-
         $actionurl = new moodle_url($baseurl, ['what' => 'addslot']);
 
         $mform = new scheduler_editslot_form($actionurl, $scheduler, $cm, $groupsicansee);
@@ -284,7 +286,7 @@ if ($action == 'schedule') {
 
         echo $output->heading(get_string('scheduleappointment', 'scheduler', fullname($student)));
 
-        scheduler_print_schedulebox($scheduler, $studentid);
+        scheduler_print_schedulebox($scheduler, $rules, $studentid);
 
         echo $output->box_start();
         echo $output->heading(get_string('scheduleinnew', 'scheduler'), 3);
@@ -298,18 +300,15 @@ if ($action == 'schedule') {
 
 /************************************ Schedule a whole group in form ***********************************************/
 if ($action == 'schedulegroup') {
-    $permissions->ensure($permissions->can_edit_own_slots());
-
-    $groupid = required_param('groupid', PARAM_INT);
-    $group = $DB->get_record('groups', ['id' => $groupid], '*', MUST_EXIST);
-    $members = groups_get_members($groupid);
+    $group = $screen->group;
+    $groupid = (int) $group->id;
+    $members = $screen->members;
 
     echo $output->header();
 
     if ($subaction == 'dochooseslot') {
-        $slotid = required_param('slotid', PARAM_INT);
-        $groupid = required_param('groupid', PARAM_INT);
-        $slot = $scheduler->get_slot($slotid);
+        $slot = $screen->slot;
+        $slotid = (int) $slot->id;
 
         $actionurl = new moodle_url($baseurl, ['what' => 'updateslot', 'slotid' => $slotid]);
 
@@ -348,9 +347,9 @@ if ($action == 'schedulegroup') {
         $mform = new scheduler_editslot_form($actionurl, $scheduler, $cm, $groupsicansee, ['repeats' => $i]);
         $mform->set_data($data);
 
-        echo $output->heading(get_string('scheduleappointment', 'scheduler', $group->name));
+        echo $output->heading(get_string('scheduleappointment', 'scheduler', format_string($group->name)));
 
-        scheduler_print_schedulebox($scheduler, 0, $groupid);
+        scheduler_print_schedulebox($scheduler, $rules, 0, $groupid);
 
         echo $output->box_start();
         echo $output->heading(get_string('scheduleinnew', 'scheduler'), 3);
@@ -364,8 +363,6 @@ if ($action == 'schedulegroup') {
 
 /************************************ Send message to students ****************************************/
 if ($action == 'sendmessage') {
-    $permissions->ensure($permissions->can_edit_own_slots());
-
     require_once($CFG->dirroot . '/mod/scheduler/message_form.php');
 
     $template = optional_param('template', 'none', PARAM_ALPHA);
@@ -386,7 +383,8 @@ if ($action == 'sendmessage') {
         $templatedata['body'] = scheduler_messenger::compile_mail_template($template, 'html', $vars);
     }
 
-    $templatedata['recipients'] = $DB->get_records_list('user', 'id', explode(',', $recipientids), 'lastname,firstname');
+    $templatedata['recipients'] = $screen->recipients;
+    $templatedata['showemails'] = $rules->can_show_recipient_emails();
 
     $mform = new scheduler_message_form($actionurl, $scheduler, $templatedata);
 
@@ -422,7 +420,7 @@ if (
 ) {
     // Every slot belongs to the current teacher, so "All appointments" would show nothing more.
     $inactive[] = 'allappointments';
-    if ($subpage = 'allappointments') {
+    if ($subpage == 'allappointments') {
         $subpage = 'myappointments';
     }
 }
@@ -458,7 +456,9 @@ if ($subpage == 'allappointments') {
     $subpage = 'myappointments';
 }
 
-$sqlcount = $scheduler->count_slots_for_teacher($teacherid, $slotgroup);
+// A user bounded to their own groups who is in none sees no other teacher's slot (core reports their group as 0).
+$noslots = $subpage == 'allappointments' && $rules->get_visible_group_ids((int) $currentgroup) === [];
+$sqlcount = $noslots ? 0 : $scheduler->count_slots_for_teacher($teacherid, $slotgroup);
 
 $pagesize = 25;
 if ($offset == -1) {
@@ -474,7 +474,7 @@ if ($offset * $pagesize >= $sqlcount && $sqlcount > 0) {
     $offset = floor(($sqlcount - 1) / $pagesize);
 }
 
-$slots = $scheduler->get_slots_for_teacher($teacherid, $slotgroup, $offset * $pagesize, $pagesize);
+$slots = $noslots ? [] : $scheduler->get_slots_for_teacher($teacherid, $slotgroup, $offset * $pagesize, $pagesize);
 
 echo $output->heading(get_string('slots', 'scheduler'));
 

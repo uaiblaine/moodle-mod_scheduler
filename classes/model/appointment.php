@@ -73,20 +73,30 @@ class appointment extends mvc_child_record_model
     }
 
     /**
-     * Delete the appointment and its note files, and update the student's grade in the gradebook.
+     * Delete the appointment with everything it left elsewhere, whichever path deletes it.
+     *
+     * Deletes its files, updates the student's grade in the gradebook, removes the student's calendar event and
+     * their name from the teacher's event, and takes the student out of the slot's generated course group.
      */
     public function delete() {
-        $studid = $this->studentid;
+        $studid = (int) $this->studentid;
+        $appid = (int) $this->get_id();
+        $bookinggroupid = (int) ($this->data->bookinggroupid ?? 0);
+        $slot = $this->get_slot();
         parent::delete();
 
         $scheddata = $this->get_scheduler()->get_data();
         scheduler_update_grades($scheddata, $studid);
 
-        $fs = get_file_storage();
-        $cid = $this->get_scheduler()->get_context()->id;
-        $fs->delete_area_files($cid, 'mod_scheduler', 'appointmentnote', $this->get_id());
-        $fs->delete_area_files($cid, 'mod_scheduler', 'teachernote', $this->get_id());
-        $fs->delete_area_files($cid, 'mod_scheduler', 'studentnote', $this->get_id());
+        if ($appid) {
+            \mod_scheduler\local\appointment_files::delete_for_appointment($this->get_scheduler()->get_context()->id, $appid);
+        }
+
+        $slot->remove_student_from_calendar($studid);
+        \mod_scheduler\course_group_helper::remove_booked_students(
+            $slot,
+            (object) ['studentid' => $studid, 'bookinggroupid' => $bookinggroupid]
+        );
     }
 
     /**
@@ -145,7 +155,7 @@ class appointment extends mvc_child_record_model
      * @return int
      */
     public function count_studentfiles() {
-        if (!$this->get_scheduler()->uses_studentnotes()) {
+        if (!$this->get_scheduler()->uses_studentfiles()) {
             return 0;
         }
 

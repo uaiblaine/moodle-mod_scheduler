@@ -66,6 +66,7 @@ class provider implements
                 'starttime' => 'privacy:metadata:scheduler_slots:starttime',
                 'duration'  => 'privacy:metadata:scheduler_slots:duration',
                 'appointmentlocation' => 'privacy:metadata:scheduler_slots:appointmentlocation',
+                'meetingurl' => 'privacy:metadata:scheduler_slots:meetingurl',
                 'notes' => 'privacy:metadata:scheduler_slots:notes',
                 'notesformat' => 'privacy:metadata:scheduler_slots:notesformat',
                 'exclusivity' => 'privacy:metadata:scheduler_slots:exclusivity',
@@ -222,6 +223,11 @@ class provider implements
     /**
      * Export personal data for the given approved_contextlist. User and context information is contained within the contextlist.
      *
+     * A teacher gets every slot of theirs in the approved contexts, booked or not, and of each appointment in
+     * them what the teacher recorded (attendance, grade, notes and their files), not the student's own note
+     * or uploads. A student gets their own appointments with their slots. Calendar events only mirror the
+     * appointments and are not exported separately.
+     *
      * @param approved_contextlist $contextlist a list of contexts approved for export.
      */
     public static function export_user_data(approved_contextlist $contextlist) {
@@ -235,9 +241,12 @@ class provider implements
         $user = $contextlist->get_user();
 
         [$contextsql, $contextparams] = $DB->get_in_or_equal($contextlist->get_contextids(), SQL_PARAMS_NAMED);
+        // The OR is bracketed so that both arms stay inside the approved contexts. The appointment join is
+        // an outer one with the student arm in its ON clause: a teacher's unbooked slot yields one row with
+        // no appointment, and a student's row carries only their own appointment.
         $sql = "SELECT cm.id AS cmid, s.name AS schedulername, s.id as schedulerid, cm.course AS courseid,
                 t.id as slotid, t.teacherid, t.starttime, t.duration,
-                t.appointmentlocation, t.notes, t.notesformat, t.exclusivity,
+                t.appointmentlocation, t.meetingurl, t.notes, t.notesformat, t.exclusivity,
                 a.id as appointmentid,
                 a.studentid, a.attended, a.grade,
                 a.appointmentnote, a.appointmentnoteformat,
@@ -248,12 +257,17 @@ class provider implements
                 JOIN {modules} m ON m.id = cm.module AND m.name = :modname
                 JOIN {scheduler} s ON s.id = cm.instance
                 JOIN {scheduler_slots} t ON t.schedulerid = s.id
-                JOIN {scheduler_appointment} a ON a.slotid = t.id
+           LEFT JOIN {scheduler_appointment} a ON a.slotid = t.id AND (t.teacherid = :userid1 OR a.studentid = :userid2)
                 WHERE ctx.id {$contextsql} AND ctx.contextlevel = :contextlevel
-                AND t.teacherid = :userid1 OR a.studentid = :userid2
+                AND (t.teacherid = :userid3 OR a.id IS NOT NULL)
                 ORDER BY cm.id, t.id, a.id";
-        $rs = $DB->get_recordset_sql($sql, $contextparams + ['contextlevel' => CONTEXT_MODULE,
-                'modname' => 'scheduler', 'userid1' => $user->id, 'userid2' => $user->id, ]);
+        $rs = $DB->get_recordset_sql($sql, $contextparams + [
+            'contextlevel' => CONTEXT_MODULE,
+            'modname' => 'scheduler',
+            'userid1' => $user->id,
+            'userid2' => $user->id,
+            'userid3' => $user->id,
+        ]);
 
         $context = null;
         $lastrow = null;
@@ -273,12 +287,13 @@ class provider implements
                 self::export_slot($context, $user, $row);
             }
 
-            self::export_appointment($context, $scheduler, $user, $row);
+            if ($row->appointmentid) {
+                self::export_appointment($context, $scheduler, $user, $row);
+            }
             $lastrow = $row;
         }
 
         $rs->close();
-        self::export_slot($context, $user, $lastrow);
         self::export_scheduler($context, $user);
     }
 
@@ -336,6 +351,7 @@ class provider implements
             'starttime' => transform::datetime($record->starttime),
             'duration'  => $record->duration,
             'appointmentlocation' => format_string($record->appointmentlocation),
+            'meetingurl' => (string) ($record->meetingurl ?? ''),
             'notes' => self::format_note(
                 $record->notes,
                 $record->notesformat,
@@ -356,6 +372,10 @@ class provider implements
     /**
      * Export one appointment in a scheduler (one record in {scheduler_appointment} table)
      *
+     * The student of the appointment gets its notes and their uploads, and the teacher's private note only
+     * when the site reveals it to students; the slot's teacher gets what they recorded and their private
+     * note, without the student's own note and uploads.
+     *
      * @param \context $context
      * @param \mod_scheduler\model\scheduler $scheduler
      * @param \stdClass $user
@@ -369,8 +389,9 @@ class provider implements
         $wrc = writer::with_context($context);
         $apparea = ['slot ' . $record->slotid, 'appointment ' . $record->appointmentid];
 
-        $revealteachernote = ($user->id == $record->teacherid) ||
-                             get_config('mod_scheduler', 'revealteachernotes');
+        $isstudent = $user->id == $record->studentid;
+        $isteacher = $user->id == $record->teacherid;
+        $revealteachernote = $isteacher || get_config('mod_scheduler', 'revealteachernotes');
 
         $data = [
                 'studentid' => transform::user($record->studentid),
@@ -385,16 +406,18 @@ class provider implements
                     $wrc,
                     $apparea
                 ),
-                'studentnote' => self::format_note(
-                    $record->studentnote,
-                    $record->studentnoteformat,
-                    '',
-                    0,
-                    $context,
-                    $wrc,
-                    $apparea
-                ),
         ];
+        if ($isstudent) {
+            $data['studentnote'] = self::format_note(
+                $record->studentnote,
+                $record->studentnoteformat,
+                '',
+                0,
+                $context,
+                $wrc,
+                $apparea
+            );
+        }
         if ($revealteachernote) {
             $data['teachernote'] = self::format_note(
                 $record->teachernote,
@@ -415,8 +438,9 @@ class provider implements
         if ($revealteachernote) {
             $wrc->export_area_files($apparea, 'mod_scheduler', 'teachernote', $record->appointmentid);
         }
-
-        $wrc->export_area_files($apparea, 'mod_scheduler', 'studentfiles', $record->appointmentid);
+        if ($isstudent) {
+            $wrc->export_area_files($apparea, 'mod_scheduler', 'studentfiles', $record->appointmentid);
+        }
     }
 
     /**
@@ -467,10 +491,7 @@ class provider implements
 
         foreach ($contextlist->get_contexts() as $context) {
             if ($scheduler = self::load_scheduler_for_context($context)) {
-                $apps = $scheduler->get_appointments_for_student($user->id);
-                foreach ($apps as $app) {
-                    $app->delete();
-                }
+                self::delete_student_appointments($scheduler, (int) $user->id);
             }
         }
     }
@@ -491,11 +512,24 @@ class provider implements
 
         if ($scheduler = self::load_scheduler_for_context($context)) {
             foreach ($users as $userid) {
-                $apps = $scheduler->get_appointments_for_student($userid);
-                foreach ($apps as $app) {
-                    $app->delete();
-                }
+                self::delete_student_appointments($scheduler, (int) $userid);
             }
+        }
+    }
+
+    /**
+     * Delete a student's appointments in one scheduler the way the interface removes a booking.
+     *
+     * Each goes through the scheduler's delete_appointment(), which saves the slot: the appointment's files
+     * go with it, the student's calendar event for the slot is removed and the teacher's event renamed, and
+     * the student's grade is recomputed.
+     *
+     * @param \mod_scheduler\model\scheduler $scheduler
+     * @param int $studentid
+     */
+    private static function delete_student_appointments(\mod_scheduler\model\scheduler $scheduler, int $studentid): void {
+        foreach ($scheduler->get_appointments_for_student($studentid) as $app) {
+            $scheduler->delete_appointment($app->id);
         }
     }
 }

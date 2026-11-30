@@ -144,7 +144,7 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
             return self::SKIP_ALL_CHILDREN;
         }
         $data = (object)$data;
-        $data->meetingurl = $data->meetingurl ?? '';
+        $data->meetingurl = \mod_scheduler\local\meeting_url::clean((string) ($data->meetingurl ?? ''));
         $oldid = $data->id;
 
         $data->schedulerid = $this->get_new_parentid('scheduler');
@@ -153,14 +153,10 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
         $data->emaildate = $this->apply_date_offset($data->emaildate);
         $data->hideuntil = $this->apply_date_offset($data->hideuntil);
         if ($this->copyslots && !$userinfo) {
-            // Same-site, same-course duplication preserves the teacher assignment.
-            if (!empty($data->teacherid)) {
-                $DB->get_record(
-                    'user',
-                    ['id' => $data->teacherid, 'deleted' => 0],
-                    'id',
-                    MUST_EXIST
-                );
+            // Same-site, same-course duplication preserves the teacher assignment; a slot whose teacher
+            // has been deleted since is left out rather than failing the whole duplication.
+            if (!$DB->record_exists('user', ['id' => $data->teacherid, 'deleted' => 0])) {
+                return self::SKIP_ALL_CHILDREN;
             }
 
             $data->coursegroupid = 0;
@@ -168,8 +164,14 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
             $data->teacherid = $this->get_mappingid('user', $data->teacherid);
 
             $data->coursegroupid = !empty($data->coursegroupid)
-                    ? $this->get_mappingid('group', $data->coursegroupid, 0)
+                    ? (int) $this->get_mappingid('group', $data->coursegroupid, 0)
                     : 0;
+
+            // Core maps a backed-up group onto an existing group of the same name in the target course; a group the
+            // plugin did not generate is never the slot's group, so that nothing of the plugin changes or deletes it.
+            if (!\mod_scheduler\course_group_helper::is_generated_group($data->coursegroupid, (int) $this->get_courseid())) {
+                $data->coursegroupid = 0;
+            }
         }
 
         $newitemid = $DB->insert_record('scheduler_slots', $data);

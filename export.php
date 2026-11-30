@@ -48,23 +48,11 @@ if ($mform->is_cancelled()) {
 
 $data = $mform->get_data();
 if ($data) {
-    $availablefields = scheduler_get_export_fields($scheduler);
-    $selectedfields = [];
-    foreach ($availablefields as $field) {
-        $inputid = 'field-' . $field->get_id();
-        if (isset($data->{$inputid}) && $data->{$inputid} == 1) {
-            $selectedfields[] = $field;
-            $field->set_renderer($output);
-        }
-    }
-
-    $userid = $USER->id;
-    if (isset($data->includewhom) && $data->includewhom == 'all') {
-        $permissions->ensure($permissions->can_see_all_slots());
-        $userid = 0;
-    }
-
-    $pageperteacher = isset($data->paging) && $data->paging == 'perteacher';
+    $request = scheduler_export_request($scheduler, $permissions, $data, (int) $currentgroupid, $output);
+    $selectedfields = $request->fields;
+    $userid = $request->userid;
+    $exportgroups = $request->groups;
+    $pageperteacher = $request->pageperteacher;
     $preview = isset($data->preview);
 } else {
     $preview = false;
@@ -94,7 +82,7 @@ if (!$data || $preview) {
             $selectedfields,
             $data->content,
             $userid,
-            $currentgroupid,
+            $exportgroups,
             $data->timerange,
             $data->includeemptyslots,
             $pageperteacher
@@ -135,7 +123,7 @@ $export->build(
     $selectedfields,
     $data->content,
     $userid,
-    $currentgroupid,
+    $exportgroups,
     $data->timerange,
     $data->includeemptyslots,
     $pageperteacher

@@ -24,6 +24,7 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+use mod_scheduler\local\teacher\rules;
 use mod_scheduler\model\appointment;
 use mod_scheduler\permission\scheduler_permissions;
 
@@ -67,7 +68,8 @@ class scheduler_editappointment_form extends moodleform
      * @param mixed $action the action attribute for the form
      * @param scheduler_permissions $permissions
      * @param bool $distribute whether to offer the "Distribute to the whole group" checkbox, which copies the grade and
-     *        notes to the slot's other appointments ({@see \mod_scheduler\model\slot::distribute_appointment_data()})
+     *        notes to the slot's other appointments
+     *        ({@see \mod_scheduler\local\teacher\rules::distribute_appointment_data()})
      */
     public function __construct(appointment $appointment, $action, scheduler_permissions $permissions, $distribute) {
         $this->appointment = $appointment;
@@ -144,7 +146,8 @@ class scheduler_editappointment_form extends moodleform
                 );
                 $mform->setType('teachernote', PARAM_RAW); // Must be PARAM_RAW for rich text editor content.
                 $candistribute = true;
-            } else {
+            } else if ($this->permissions->teacher_can_see_slot($this->appointment->get_slot())) {
+                // The confidential note is shown read-only to teachers only, never to the appointment's own student.
                 $note = $output->format_notes(
                     $this->appointment->teachernote,
                     $this->appointment->teachernoteformat,
@@ -213,15 +216,43 @@ class scheduler_editappointment_form extends moodleform
     /**
      * Save form data into appointment record
      *
+     * Each field is written only when the user may edit it on this appointment, whatever the form data carries:
+     * a frozen or static field never reaches the record. "Distribute" copies to the slot's other appointments only
+     * the fields the user may edit there too.
+     *
      * @param stdClass $formdata data extracted from form
      * @param appointment $appointment appointment to update
      */
     public function save_appointment_data(stdClass $formdata, appointment $appointment) {
+        // The attended flag and the distribution to other appointments are written under the booking lock.
+        \mod_scheduler\local\booking::with_lock($appointment->get_scheduler(), function () use ($formdata, $appointment) {
+            $this->save_appointment_data_locked($formdata, $appointment);
+        });
+    }
+
+    /**
+     * The writes of {@see save_appointment_data()}, run while the booking lock is held.
+     *
+     * @param stdClass $formdata data extracted from form
+     * @param appointment $appointment appointment to update
+     */
+    private function save_appointment_data_locked(stdClass $formdata, appointment $appointment) {
+        global $USER;
+
         $scheduler = $appointment->get_scheduler();
         $cid = $scheduler->context->id;
-        $appointment->set_data($formdata);
-        $appointment->attended = isset($formdata->attended);
-        if ($scheduler->uses_appointmentnotes() && isset($formdata->appointmentnote_editor)) {
+        $permissions = $this->permissions;
+
+        if ($permissions->can_edit_attended($appointment)) {
+            $appointment->attended = isset($formdata->attended);
+        }
+
+        if ($scheduler->uses_grades() && isset($formdata->grade) && $permissions->can_edit_grade($appointment)) {
+            $appointment->grade = $formdata->grade;
+        }
+
+        $caneditnotes = $permissions->can_edit_notes($appointment);
+        if ($caneditnotes && $scheduler->uses_appointmentnotes() && isset($formdata->appointmentnote_editor)) {
             $editor = $formdata->appointmentnote_editor;
             $appointment->appointmentnote = file_save_draft_area_files(
                 $editor['itemid'],
@@ -235,7 +266,7 @@ class scheduler_editappointment_form extends moodleform
             $appointment->appointmentnoteformat = $editor['format'];
         }
 
-        if ($scheduler->uses_teachernotes() && isset($formdata->teachernote_editor)) {
+        if ($caneditnotes && $scheduler->uses_teachernotes() && isset($formdata->teachernote_editor)) {
             $editor = $formdata->teachernote_editor;
             $appointment->teachernote = file_save_draft_area_files(
                 $editor['itemid'],
@@ -250,9 +281,9 @@ class scheduler_editappointment_form extends moodleform
         }
 
         $appointment->save();
-        if (isset($formdata->distribute)) {
-            $slot = $appointment->get_slot();
-            $slot->distribute_appointment_data($appointment);
+        if (!empty($formdata->distribute)) {
+            $rules = new rules($scheduler, $permissions, (int) $USER->id);
+            $rules->distribute_appointment_data($appointment);
         }
     }
 }

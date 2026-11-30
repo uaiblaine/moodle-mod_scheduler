@@ -24,6 +24,8 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+use mod_scheduler\permission\permissions_manager;
+
 $appointgroup = optional_param('appointgroup', -1, PARAM_INT);
 
 \mod_scheduler\event\booking_form_viewed::create_from_scheduler($scheduler)->trigger();
@@ -42,10 +44,10 @@ $actionurl = new moodle_url('/mod/scheduler/view.php', $urlparas);
 
 
 // General permissions check.
-require_capability('mod/scheduler:viewslots', $context);
+permissions_manager::require_holds('mod/scheduler:viewslots', $context, (int) $USER->id);
 $bookingisopen = $scheduler->is_booking_open();
-$canbook = has_capability('mod/scheduler:appoint', $context) && $bookingisopen;
-$canseefull = has_capability('mod/scheduler:viewfullslots', $context);
+$canbook = permissions_manager::holds('mod/scheduler:appoint', $context, (int) $USER->id) && $bookingisopen;
+$canseefull = permissions_manager::holds('mod/scheduler:viewfullslots', $context, (int) $USER->id);
 
 if ($scheduler->is_group_scheduling_enabled()) {
     $mygroupsforscheduling = groups_get_all_groups($scheduler->courseid, $USER->id, $scheduler->bookingrouping, 'g.id, g.name');
@@ -72,7 +74,7 @@ if ($showowngrades) {
     $totalgrade = $scheduler->get_user_grade($USER->id);
     $gradebookinfo = $scheduler->get_gradebook_info($USER->id);
 
-    $showowngrades = !$gradebookinfo->hidden;
+    $showowngrades = $gradebookinfo === null || !$gradebookinfo->hidden;
 
     if ($gradebookinfo && !$gradebookinfo->hidden && ($totalgrade || $gradebookinfo->overridden)) {
         $grademsg = '';
@@ -137,7 +139,10 @@ if (count($pastslots) > 0) {
         $showothermembers = $pastslot->visibility == SCHEDULER_VISIBILITY_ALL ||
                 ($pastslot->visibility == SCHEDULER_VISIBILITY_SLOT && $appointment !== null);
 
-        if ($pastslot->is_groupslot() && $showothermembers && has_capability('mod/scheduler:seeotherstudentsresults', $context)) {
+        if (
+            $pastslot->is_groupslot() && $showothermembers
+            && permissions_manager::holds('mod/scheduler:seeotherstudentsresults', $context, (int) $USER->id)
+        ) {
             $others = new scheduler_student_list($scheduler, true);
             foreach ($pastslot->get_appointments() as $otherapp) {
                 $othermark = $scheduler->get_gradebook_info($otherapp->studentid);
@@ -169,12 +174,15 @@ if (count($upcomingslots) > 0) {
         $showothermembers = $slot->visibility == SCHEDULER_VISIBILITY_ALL ||
                 ($slot->visibility == SCHEDULER_VISIBILITY_SLOT && $appointment !== null);
 
-        if ($slot->is_groupslot() && $showothermembers && has_capability('mod/scheduler:seeotherstudentsbooking', $context)) {
-            $showothergrades = has_capability('mod/scheduler:seeotherstudentsresults', $context);
+        if (
+            $slot->is_groupslot() && $showothermembers
+            && permissions_manager::holds('mod/scheduler:seeotherstudentsbooking', $context, (int) $USER->id)
+        ) {
+            $showothergrades = permissions_manager::holds('mod/scheduler:seeotherstudentsresults', $context, (int) $USER->id);
             $others = new scheduler_student_list($scheduler);
             foreach ($slot->get_appointments() as $otherapp) {
                 $gradehidden = !$scheduler->uses_grades() ||
-                               ($scheduler->get_gradebook_info($otherapp->studentid)->hidden <> 0) ||
+                               (($scheduler->get_gradebook_info($otherapp->studentid)?->hidden ?? 0) <> 0) ||
                                (!$showothergrades && $otherapp->studentid <> $USER->id);
                 $others->add_student($otherapp, $otherapp->studentid == $USER->id, false, !$gradehidden);
             }
@@ -240,7 +248,7 @@ if (!$canseefull && $bookablecnt == 0) {
         $showothermembers = $slot->visibility == SCHEDULER_VISIBILITY_ALL ||
                 ($slot->visibility == SCHEDULER_VISIBILITY_SLOT && $appointment !== null);
 
-        if ($showothermembers && has_capability('mod/scheduler:seeotherstudentsbooking', $context)) {
+        if ($showothermembers && permissions_manager::holds('mod/scheduler:seeotherstudentsbooking', $context, (int) $USER->id)) {
             $others = new scheduler_student_list($scheduler, false);
             foreach ($slot->get_appointments() as $otherapp) {
                 $others->add_student($otherapp, $otherapp->studentid == $USER->id);

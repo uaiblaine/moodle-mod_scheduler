@@ -424,13 +424,14 @@ final class slot_test extends \advanced_testcase
         $this->assertTrue(\groups_is_member($groupid, $this->students[1]));
         $this->assertTrue(\groups_is_member($groupid, $this->students[2]));
 
-        // Deleting slot must preserve group and remaining members.
+        // Deleting the slot deletes its generated group, which nothing else references, with its members.
 
         $slot->delete();
         $this->assertFalse($DB->record_exists('scheduler_slots', ['id' => $this->slotid]));
-        $this->assertTrue($DB->record_exists('groups', ['id' => $groupid]));
-        $this->assertTrue(\groups_is_member($groupid, $this->students[1]));
-        $this->assertTrue(\groups_is_member($groupid, $this->students[2]));
+        $this->assertFalse($DB->record_exists('groups', ['id' => $groupid]));
+        $this->assertFalse($DB->record_exists('groups_members', ['groupid' => $groupid]));
+        $this->assertFalse(\groups_is_member($groupid, $this->students[1]));
+        $this->assertFalse(\groups_is_member($groupid, $this->students[2]));
     }
 
     /**

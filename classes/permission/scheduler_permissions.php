@@ -127,8 +127,8 @@ class scheduler_permissions extends permissions_manager
     /**
      * Whether the user may edit the grade of an appointment.
      *
-     * Any appointment with manageallappointments or editallgrades. The slot's teacher passes on the
-     * user id alone, without a capability check.
+     * Any appointment with manageallappointments or editallgrades. The slot's teacher while they
+     * hold manage or attend.
      *
      * @param \mod_scheduler\model\appointment $app
      * @return bool
@@ -137,15 +137,15 @@ class scheduler_permissions extends permissions_manager
         if ($this->has_any_capability(['manageallappointments', 'editallgrades'])) {
             return true;
         } else {
-            return $this->userid == $app->get_slot()->teacherid;
+            return $this->has_any_capability(['manage', 'attend']) && $this->userid == $app->get_slot()->teacherid;
         }
     }
 
     /**
      * Whether the user may mark an appointment as attended or not.
      *
-     * Any appointment with manageallappointments or editallattended. The slot's teacher passes on the
-     * user id alone, without a capability check.
+     * Any appointment with manageallappointments or editallattended. The slot's teacher while they
+     * hold manage or attend.
      *
      * @param \mod_scheduler\model\appointment $app
      * @return bool
@@ -154,15 +154,15 @@ class scheduler_permissions extends permissions_manager
         if ($this->has_any_capability(['manageallappointments', 'editallattended'])) {
             return true;
         } else {
-            return $this->userid == $app->get_slot()->teacherid;
+            return $this->has_any_capability(['manage', 'attend']) && $this->userid == $app->get_slot()->teacherid;
         }
     }
 
     /**
      * Whether the user may edit the notes of an appointment.
      *
-     * Any appointment with manageallappointments or editallnotes. The slot's teacher passes on the
-     * user id alone, without a capability check.
+     * Any appointment with manageallappointments or editallnotes. The slot's teacher while they
+     * hold manage or attend.
      *
      * @param \mod_scheduler\model\appointment $app
      * @return bool
@@ -171,7 +171,7 @@ class scheduler_permissions extends permissions_manager
         if ($this->has_any_capability(['manageallappointments', 'editallnotes'])) {
             return true;
         } else {
-            return $this->userid == $app->get_slot()->teacherid;
+            return $this->has_any_capability(['manage', 'attend']) && $this->userid == $app->get_slot()->teacherid;
         }
     }
 }

@@ -17,6 +17,7 @@
 namespace mod_scheduler\courseformat;
 
 use mod_scheduler\model\scheduler;
+use mod_scheduler\permission\permissions_manager;
 use core\output\action_link;
 use core\output\local\properties\button;
 use core\output\local\properties\text_align;
@@ -93,7 +94,7 @@ class overview extends \core_courseformat\activityoverviewbase {
     private function get_extra_open_appointments_overview(): ?overviewitem {
         global $USER;
 
-        if (!has_capability('mod/scheduler:manageallappointments', $this->cm->context)) {
+        if (!permissions_manager::holds('mod/scheduler:manageallappointments', $this->cm->context, (int) $USER->id)) {
             return null;
         }
 
@@ -173,10 +174,12 @@ class overview extends \core_courseformat\activityoverviewbase {
     private function get_extra_appointment_status_overview(): ?overviewitem {
         global $USER;
 
-        if (
-            !has_capability('mod/scheduler:appoint', $this->context, $USER, false) ||
-            has_capability('mod/scheduler:manage', $this->context, $USER, false)
-        ) {
+        $userid = (int) $USER->id;
+        $canappoint = permissions_manager::holds('mod/scheduler:appoint', $this->context, $userid)
+            && has_capability('mod/scheduler:appoint', $this->context, $USER, false);
+        $canmanage = permissions_manager::holds('mod/scheduler:manage', $this->context, $userid)
+            && has_capability('mod/scheduler:manage', $this->context, $USER, false);
+        if (!$canappoint || $canmanage) {
             return null;
         }
 

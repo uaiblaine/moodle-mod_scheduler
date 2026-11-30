@@ -48,6 +48,10 @@ class send_reminders extends \core\task\scheduled_task
 
     /**
      * Send the reminders that are due for slots that have not started yet, once per slot.
+     *
+     * Activities being deleted are skipped. Each slot is marked as sent before its messages go out, by writing
+     * only its reminder date, so a concurrent edit of the slot is kept, and a reminder is sent at most once.
+     * A slot or a student that fails is reported and the run goes on with the next one.
      */
     public function execute() {
 
@@ -55,38 +59,55 @@ class send_reminders extends \core\task\scheduled_task
 
         $date = make_timestamp(date('Y'), date('m'), date('d'), date('H'), date('i'));
 
-        // Find relevant slots in all schedulers.
-        $select = 'emaildate > 0 AND emaildate <= ? AND starttime > ?';
-        $slots = $DB->get_records_select('scheduler_slots', $select, [$date, $date], 'starttime');
+        // Find relevant slots in all schedulers whose course module is not being deleted.
+        $sql = "SELECT s.id, s.schedulerid, s.teacherid
+                  FROM {scheduler_slots} s
+                  JOIN {course_modules} cm ON cm.instance = s.schedulerid AND cm.module = :moduleid
+                 WHERE s.emaildate > 0 AND s.emaildate <= :emaildate AND s.starttime > :starttime
+                       AND cm.deletioninprogress = 0
+              ORDER BY s.starttime, s.id";
+        $params = [
+            'moduleid' => $DB->get_field('modules', 'id', ['name' => 'scheduler'], MUST_EXIST),
+            'emaildate' => $date,
+            'starttime' => $date,
+        ];
+        $slots = $DB->get_records_sql($sql, $params);
 
         foreach ($slots as $slot) {
-            $teacher = $DB->get_record('user', ['id' => $slot->teacherid]);
+            try {
+                // Mark as sent first, so that a failure does not send the reminder again on the next run.
+                $DB->set_field('scheduler_slots', 'emaildate', -1, ['id' => $slot->id]);
 
-            $scheduler = \mod_scheduler\model\scheduler::load_by_id($slot->schedulerid);
-            $slotm = $scheduler->get_slot($slot->id);
-            $course = $scheduler->get_courserec();
+                $teacher = $DB->get_record('user', ['id' => $slot->teacherid], '*', MUST_EXIST);
+                $scheduler = \mod_scheduler\model\scheduler::load_by_id($slot->schedulerid);
+                $slotm = $scheduler->get_slot($slot->id);
+                $course = $scheduler->get_courserec();
 
-            // Mark as sent (Do this first for safe fallback in case of an exception).
-            $slot->emaildate = -1;
-            $DB->update_record('scheduler_slots', $slot);
-
-            // Send reminder to all students in the slot.
-            foreach ($slotm->get_appointments() as $appointment) {
-                $student = \core_user::get_user($appointment->studentid);
-                \core\cron::setup_user($student, $course);
-                \scheduler_messenger::send_slot_notification(
-                    $slotm,
-                    'reminder',
-                    'reminder',
-                    $teacher,
-                    $student,
-                    $teacher,
-                    $student,
-                    $course
-                );
+                // Send reminder to all students in the slot; one that fails does not keep it from the others.
+                foreach ($slotm->get_appointments() as $appointment) {
+                    try {
+                        $student = \core_user::get_user($appointment->studentid, '*', MUST_EXIST);
+                        \core\cron::setup_user($student, $course);
+                        \scheduler_messenger::send_slot_notification(
+                            $slotm,
+                            'reminder',
+                            'reminder',
+                            $teacher,
+                            $student,
+                            $teacher,
+                            $student,
+                            $course
+                        );
+                    } catch (\Throwable $e) {
+                        mtrace('Scheduler reminder for slot ' . $slot->id . ', student ' . $appointment->studentid
+                            . ' failed: ' . $e->getMessage());
+                    }
+                }
+            } catch (\Throwable $e) {
+                mtrace('Scheduler reminder for slot ' . $slot->id . ' failed: ' . $e->getMessage());
+            } finally {
+                \core\cron::setup_user();
             }
         }
-
-        \core\cron::setup_user();
     }
 }

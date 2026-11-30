@@ -89,68 +89,6 @@ class slot extends mvc_child_record_model
     }
 
     /**
-     * Copies appointment-related data (grade, notes and their files) to all other appointments in this slot.
-     *
-     * Only the fields this scheduler uses are copied, and each appointment is saved.
-     *
-     * @param appointment $template appointment from which the data will be read
-     */
-    public function distribute_appointment_data(appointment $template) {
-        $scheduler = $this->get_scheduler();
-        foreach ($this->appointments->get_children() as $appointment) {
-            if ($appointment->id != $template->id) {
-                if ($scheduler->uses_grades()) {
-                    $appointment->grade = $template->grade;
-                }
-
-                if ($scheduler->uses_appointmentnotes()) {
-                    $appointment->appointmentnote = $template->appointmentnote;
-                    $appointment->appointmentnoteformat = $template->appointmentnoteformat;
-                    $this->distribute_file_area('appointmentnote', $template->id, $appointment->id);
-                }
-
-                if ($scheduler->uses_teachernotes()) {
-                    $appointment->teachernote = $template->teachernote;
-                    $appointment->teachernoteformat = $template->teachernoteformat;
-                    $this->distribute_file_area('teachernote', $template->id, $appointment->id);
-                }
-
-                $appointment->save();
-            }
-        }
-    }
-
-    /**
-     * Replace the files of one appointment's file area with copies of another appointment's files.
-     *
-     * @param mixed $area file area, e.g. 'appointmentnote'
-     * @param mixed $sourceid appointment id to copy from
-     * @param mixed $targetid appointment id to copy to
-     */
-    private function distribute_file_area($area, $sourceid, $targetid) {
-
-        if ($sourceid == $targetid) {
-            return;
-        }
-
-        $fs = get_file_storage();
-        $component = 'mod_scheduler';
-        $ctxid = $this->get_scheduler()->context->id;
-
-        // Delete old files in the target area.
-        $files = $fs->get_area_files($ctxid, $component, $area, $targetid);
-        foreach ($files as $f) {
-            $f->delete();
-        }
-
-        // Copy files from the source to the target.
-        $files = $fs->get_area_files($ctxid, $component, $area, $sourceid);
-        foreach ($files as $f) {
-            $fs->create_file_from_storedfile(['itemid' => $targetid], $f);
-        }
-    }
-
-    /**
      * Retrieve the scheduler associated with this slot.
      *
      * @return scheduler the scheduler
@@ -328,22 +266,51 @@ class slot extends mvc_child_record_model
     }
 
     /**
-     * Delete this slot with its appointments, calendar events and slot note files.
+     * Delete this slot with its appointments, calendar events, slot note files and generated course group.
+     *
+     * The course group is deleted only when no other slot refers to it.
      */
     public function delete() {
-        $this->appointments->delete_children();
+        global $DB;
+
+        // Cleared first, so that each appointment's deletion finds no teacher event to rewrite.
         $this->clear_calendar();
+        $this->appointments->delete_children();
         $fs = get_file_storage();
         $fs->delete_area_files($this->get_scheduler()->get_context()->id, 'mod_scheduler', 'slotnote', $this->get_id());
+        $coursegroupid = (int) $DB->get_field('scheduler_slots', 'coursegroupid', ['id' => $this->get_id()]);
         parent::delete();
+        \mod_scheduler\course_group_helper::delete_unreferenced_group($coursegroupid, (int) $this->get_scheduler()->courseid);
     }
 
     /**
      * Delete all appointments in this slot.
      */
     public function delete_all_appointments() {
-        $this->appointments->delete_children();
         $this->clear_calendar();
+        $this->appointments->delete_children();
+    }
+
+    /**
+     * Remove a student whose appointment was deleted from this slot's calendar events.
+     *
+     * Deletes the student's own event and, when the teacher's event exists, rewrites it without the student.
+     * Called by {@see appointment::delete()}, so that every deletion path, including those that do not save the
+     * slot afterwards (the privacy API), leaves no event naming the student.
+     *
+     * @param int $studentid
+     */
+    public function remove_student_from_calendar(int $studentid): void {
+        global $DB;
+
+        if (!$this->get_id()) {
+            return;
+        }
+
+        $DB->delete_records('event', ['eventtype' => $this->get_student_eventtype(), 'userid' => $studentid]);
+        if ($DB->record_exists('event', ['eventtype' => $this->get_teacher_eventtype()])) {
+            $this->update_calendar([$studentid]);
+        }
     }
 
 
@@ -386,9 +353,10 @@ class slot extends mvc_child_record_model
     /**
      * Update calendar events related to this slot
      *
+     * @param int[] $excludedstudentids students whose appointment was deleted but may still be in the loaded list
      * @uses $DB
      */
-    private function update_calendar() {
+    private function update_calendar(array $excludedstudentids = []) {
 
         global $DB;
 
@@ -400,6 +368,10 @@ class slot extends mvc_child_record_model
 
         $studentids = [];
         foreach ($myappointments as $appointment) {
+            if (in_array((int) $appointment->studentid, $excludedstudentids, true)) {
+                continue;
+            }
+
             // Attended appointments leave the calendar unless the admin setting keepattendedincalendar
             // (off by default) keeps them.
             if ($keepattendedincalendar || !$appointment->is_attended()) {
