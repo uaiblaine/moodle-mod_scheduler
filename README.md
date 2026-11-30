@@ -261,3 +261,67 @@ should be considered a bug:
 * Messaging API
 
 The module does not use any deprecated API as of Moodle 3.3.
+
+
+About this fork
+---------------
+
+This is `uaiblaine/moodle-mod_scheduler`, a fork of
+[learnweb/moodle-mod_scheduler](https://github.com/learnweb/moodle-mod_scheduler). Its default
+branch `MOODLE_503_STABLE` supports Moodle 5.3 only (`$plugin->supported = [503, 503]`); `main`
+mirrors upstream. The version number keeps upstream's `YYYYMMDDXX` dates so that upstream merges
+do not fight over `version.php`. Changes made in the fork are listed in `CHANGELOG.md`; upstream's
+release notes stay in `CHANGES.md`.
+
+
+Data the plugin keeps
+---------------------
+
+Database tables, all deleted with the activity or the course:
+
+* `scheduler`: one row per Scheduler activity, with its settings.
+* `scheduler_slots`: the time slots of an activity, with the teacher, location, optional meeting
+  link, notes and the course group created for the slot.
+* `scheduler_appointment`: one row per booking of a student into a slot, with attendance, grade,
+  the appointment note, the teacher's confidential note and the student's own note. Kept until a
+  teacher removes the booking or the slot, or until a privacy deletion request.
+
+Files: the slot notes, the appointment notes and the files students upload with the booking form
+are kept in the activity's file areas. Grades go to the gradebook, events to the calendar. The
+task "Purge unused slots" (every five minutes) deletes past slots that nobody booked when the
+activity asks for it; the task "Send reminders" emails students before their appointment.
+
+The privacy provider exports and deletes the appointments, the slots a user teaches and the
+files above.
+
+
+Capabilities
+------------
+
+* `mod/scheduler:addinstance`: add a Scheduler activity.
+* `mod/scheduler:appoint`: book a slot (students).
+* `mod/scheduler:attend`: attend students, that is be the teacher of slots.
+* `mod/scheduler:manage`: manage one's own slots and appointments.
+* `mod/scheduler:manageallappointments`: manage the slots and appointments of every teacher.
+* `mod/scheduler:canscheduletootherteachers`: schedule appointments with other teachers.
+* `mod/scheduler:canseeotherteachersbooking`: see the bookings of other teachers' slots.
+* `mod/scheduler:seeoverviewoutsideactivity`: see appointments outside the activity (the user
+  overview).
+* `mod/scheduler:editallattended`, `mod/scheduler:editallgrades`, `mod/scheduler:editallnotes`:
+  edit the attendance, grade and notes of any appointment, not only one's own.
+* `mod/scheduler:disengage`: deprecated, kept for existing role definitions; it grants nothing.
+* `mod/scheduler:viewslots`: see the slots available for booking.
+* `mod/scheduler:viewfullslots`: see slots that are already full.
+* `mod/scheduler:seeotherstudentsbooking`: see the other students booked into a slot.
+* `mod/scheduler:seeotherstudentsresults`: see the grades and attendance of other students in a slot.
+
+
+Settings
+--------
+
+Site administration > Plugins > Activity modules > Scheduler: show email addresses in plain text,
+enable group scheduling, allow individual bookings by default, the maximum length of a student
+list, the maximum number of uploaded files, reveal teacher notes in privacy exports, and keep
+attended appointments in the calendar. Every setting is stored as `mod_scheduler/<name>`.
+
+The plugin has no dependencies on other plugins and calls no external service.
