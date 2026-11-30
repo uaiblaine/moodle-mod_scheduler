@@ -210,7 +210,7 @@ final class group_scope_doors_test extends \advanced_testcase {
      */
     private function act(\stdClass $user, string $action, array $params = []): void {
         $this->setUser($user);
-        $_POST = $params + ['sesskey' => sesskey()];
+        $_POST = $params + ['sesskey' => sesskey(), 'confirm' => 1];
         $viewurl = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
         \scheduler_teacher_action($action, $this->scheduler, $this->permissions($user), $viewurl);
     }
@@ -630,5 +630,63 @@ final class group_scope_doors_test extends \advanced_testcase {
             $stats = new statistics($this->scheduler, $this->permissions($viewer), (int) $viewer->id, null);
             $this->assertSame($expected, $stats->overall([])->freenotowned, fullname($viewer));
         }
+    }
+
+    /**
+     * S4: every figure of the statistics counts only slots of teachers in the viewer's scope or the viewer's own.
+     *
+     * Teacher 1 (group A) and teacher 2 (group B) each hold a booked slot, student A in both: the actor, in group A
+     * without accessallgroups, gets no teacher 2 anywhere, and student A's total time is teacher 1's slot alone. The
+     * editor, and the actor once the activity is in visible groups mode, see teacher 2 as well.
+     */
+    public function test_statistics_figures_follow_the_teacher_scope(): void {
+        global $DB;
+        $start = time() + DAYSECS;
+        $slot1 = $this->make_slot($this->teacher1, [$this->studenta]);
+        $slot2 = $this->make_slot($this->teacher2, [$this->studenta, $this->studentb]);
+        $DB->set_field('scheduler_slots', 'starttime', $start, ['id' => $slot1->id]);
+        $DB->set_field('scheduler_slots', 'starttime', $start + HOURSECS, ['id' => $slot2->id]);
+
+        $figures = function (\stdClass $viewer): array {
+            $this->setUser($viewer);
+            $stats = new statistics($this->scheduler, $this->permissions($viewer), (int) $viewer->id, null);
+            return [
+                'staff' => array_map('intval', array_keys($stats->staff_durations())),
+                'starts' => array_map('intval', array_keys($stats->booked_start_times())),
+                'students' => array_map('intval', array_keys($stats->student_durations())),
+                'studentatime' => (int) ($stats->student_durations()[$this->studenta->id]->totaltime ?? 0),
+                'overall' => $stats->overall([
+                    $this->studenta->id => $this->studenta,
+                    $this->studentb->id => $this->studentb,
+                ]),
+            ];
+        };
+
+        $actor = $figures($this->actor);
+        $this->assertSame([(int) $this->teacher1->id], $actor['staff']);
+        $this->assertSame([$start], $actor['starts']);
+        $this->assertSame([(int) $this->studenta->id], $actor['students']);
+        $this->assertSame(15, $actor['studentatime']);
+        $this->assertSame(1, $actor['overall']->registered);
+
+        // Controls: the editor reaches every group, and visible groups mode lifts the restriction.
+        $editor = $figures($this->editor);
+        $this->assertEqualsCanonicalizing(
+            [(int) $this->teacher1->id, (int) $this->teacher2->id],
+            $editor['staff']
+        );
+        $this->assertEqualsCanonicalizing([$start, $start + HOURSECS], $editor['starts']);
+        $this->assertCount(2, $editor['students']);
+        $this->assertSame(30, $editor['studentatime']);
+        $this->assertSame(2, $editor['overall']->registered);
+
+        $DB->set_field('course_modules', 'groupmode', VISIBLEGROUPS, ['id' => $this->scheduler->cmid]);
+        get_fast_modinfo($this->course->id, 0, true);
+        $visible = $figures($this->actor);
+        $this->assertEqualsCanonicalizing(
+            [(int) $this->teacher1->id, (int) $this->teacher2->id],
+            $visible['staff']
+        );
+        $this->assertSame(30, $visible['studentatime']);
     }
 }

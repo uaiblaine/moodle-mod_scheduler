@@ -497,43 +497,40 @@ $commandbar->add_group(get_string('addcommands', 'scheduler'), $addbuttons);
 if ($slots) {
     $delbuttons = [];
 
-    $delselectedurl = new moodle_url($actionurl, ['what' => 'deleteslots']);
+    // The delete commands open the server's confirmation page, which posts the session key: navigation links.
+    $delselectedurl = new moodle_url($viewurl, ['what' => 'deleteslots']);
     $PAGE->requires->js_call_amd('mod_scheduler/delselected', 'init', [$delselectedurl->out(false)]);
     $delselected = $commandbar->action_menu_link(
         $delselectedurl,
         'deleteselection',
         't/delete',
-        'confirmdelete-selected',
+        null,
         'delselected'
     );
     $delbuttons[] = $delselected;
 
     if ($permissions->can_edit_all_slots() && $subpage == 'allappointments') {
         $delbuttons[] = $commandbar->action_menu_link(
-            new moodle_url($actionurl, ['what' => 'deleteall']),
+            new moodle_url($viewurl, ['what' => 'deleteall']),
             'deleteallslots',
-            't/delete',
-            'confirmdelete-all'
+            't/delete'
         );
         $delbuttons[] = $commandbar->action_menu_link(
-            new moodle_url($actionurl, ['what' => 'deleteallunused']),
+            new moodle_url($viewurl, ['what' => 'deleteallunused']),
             'deleteallunusedslots',
-            't/delete',
-            'confirmdelete-unused'
+            't/delete'
         );
     }
 
     $delbuttons[] = $commandbar->action_menu_link(
-        new moodle_url($actionurl, ['what' => 'deleteunused']),
+        new moodle_url($viewurl, ['what' => 'deleteunused']),
         'deleteunusedslots',
-        't/delete',
-        'confirmdelete-myunused'
+        't/delete'
     );
     $delbuttons[] = $commandbar->action_menu_link(
-        new moodle_url($actionurl, ['what' => 'deleteonlymine']),
+        new moodle_url($viewurl, ['what' => 'deleteonlymine']),
         'deletemyslots',
-        't/delete',
-        'confirmdelete-mine'
+        't/delete'
     );
 
     $commandbar->add_group(get_string('deletecommands', 'scheduler'), $delbuttons);

@@ -972,9 +972,10 @@ class mod_scheduler_renderer extends plugin_renderer_base
 
             $actions = '';
             if ($slot->editable) {
+                // Opens the server's confirmation page: navigation, so the session key stays out of the address.
                 $url = new moodle_url($slotman->actionurl, ['what' => 'deleteslot', 'slotid' => $slot->slotid]);
-                $confirmdelete = new confirm_action(get_string('confirmdelete-one', 'scheduler'));
-                $actions .= $this->action_icon($url, new pix_icon('t/delete', get_string('delete')), $confirmdelete);
+                $url->remove_params('sesskey');
+                $actions .= $this->action_icon($url, new pix_icon('t/delete', get_string('delete')));
 
                 // Opens the edit form: navigation, so the session key stays out of the address.
                 $url = new moodle_url($slotman->actionurl, ['what' => 'updateslot', 'slotid' => $slot->slotid]);
@@ -1021,11 +1022,10 @@ class mod_scheduler_renderer extends plugin_renderer_base
 
             if ($slot->editable && $slot->isappointed) {
                 $url = new moodle_url($slotman->actionurl, ['what' => 'revokeall', 'slotid' => $slot->slotid]);
-                $confirmrevoke = new confirm_action(get_string('confirmrevoke', 'scheduler'));
+                $url->remove_params('sesskey');
                 $actions .= $this->action_icon(
                     $url,
-                    new thumbsdown_icon('t/no', get_string('revoke', 'scheduler'), 'mod_scheduler'),
-                    $confirmrevoke
+                    new thumbsdown_icon('t/no', get_string('revoke', 'scheduler'), 'mod_scheduler')
                 );
             }
 

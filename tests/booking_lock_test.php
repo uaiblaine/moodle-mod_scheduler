@@ -383,7 +383,7 @@ final class booking_lock_test extends \advanced_testcase {
      */
     private function act(\stdClass $user, string $action, array $params = []): void {
         $this->setUser($user);
-        $_POST = $params + ['sesskey' => sesskey()];
+        $_POST = $params + ['sesskey' => sesskey(), 'confirm' => 1];
         $scheduler = scheduler::load_by_id($this->schedulerid);
         $permissions = new \mod_scheduler\permission\scheduler_permissions($scheduler->get_context(), $user->id);
         $viewurl = new \moodle_url('/mod/scheduler/view.php', ['id' => $scheduler->cmid]);

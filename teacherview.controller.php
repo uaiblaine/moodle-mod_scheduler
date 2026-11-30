@@ -371,24 +371,114 @@ function scheduler_teacher_require_screen(
 }
 
 /**
+ * The destructive actions, each with the string of its confirmation message, its button and the button's component.
+ *
+ * @return array action => [message key, button string key, button string component]
+ */
+function scheduler_teacher_confirmable_actions(): array {
+    return [
+        'deleteslot' => ['confirmdelete-one', 'delete', ''],
+        'deleteslots' => ['confirmdelete-selected', 'delete', ''],
+        'deleteall' => ['confirmdelete-all', 'delete', ''],
+        'deleteunused' => ['confirmdelete-myunused', 'delete', ''],
+        'deleteallunused' => ['confirmdelete-unused', 'delete', ''],
+        'deleteonlymine' => ['confirmdelete-mine', 'delete', ''],
+        'revokeall' => ['confirmrevoke', 'revoke', 'scheduler'],
+    ];
+}
+
+/**
+ * The actions of the switch in {@see scheduler_teacher_action()}: the ones that change state, each needing a session key.
+ *
+ * Any other action of the page only opens a form (addslot, addsession, updateslot, schedule, schedulegroup, sendmessage,
+ * ...), reached by a link without a key; its form posts its own key and the screen check
+ * ({@see scheduler_teacher_require_screen()}) decides who may open it.
+ *
+ * @return string[] action names
+ */
+function scheduler_teacher_state_changing_actions(): array {
+    return array_merge(
+        array_keys(scheduler_teacher_confirmable_actions()),
+        ['saveseen', 'allowgroup', 'forbidgroup', 'markasseennow']
+    );
+}
+
+/**
+ * Whether the request carries the confirmation of a destructive action: a POST holding confirm=1.
+ *
+ * A link (GET) never confirms, whatever its query string says; the session key of the POST is checked by the action.
+ *
+ * @return bool
+ */
+function scheduler_teacher_is_confirmed(): bool {
+    return !empty($_POST['confirm']) && (int) $_POST['confirm'] === 1;
+}
+
+/**
+ * The confirmation page of a destructive action: the message with a button that posts the action, and a cancel link.
+ *
+ * Its address carries no session key, so following a link to it changes nothing; the button's form posts the key.
+ *
+ * @param string $action the requested action ('what' parameter)
+ * @param moodle_url $viewurl the view, where cancelling returns to; also the address the button posts to
+ * @return string|null the markup, null when the action asks no confirmation
+ */
+function scheduler_teacher_confirmation(string $action, moodle_url $viewurl): ?string {
+    global $OUTPUT;
+
+    $confirmable = scheduler_teacher_confirmable_actions();
+    if (!isset($confirmable[$action])) {
+        return null;
+    }
+    [$messagekey, $buttonkey, $buttoncomponent] = $confirmable[$action];
+
+    $params = ['what' => $action, 'confirm' => 1];
+    if ($action === 'deleteslot' || $action === 'revokeall') {
+        $params['slotid'] = required_param('slotid', PARAM_INT);
+    } else if ($action === 'deleteslots') {
+        $params['items'] = required_param('items', PARAM_SEQUENCE);
+    }
+    $continue = new single_button(
+        new moodle_url($viewurl, $params),
+        get_string($buttonkey, $buttoncomponent),
+        'post'
+    );
+    return $OUTPUT->confirm(get_string($messagekey, 'scheduler'), $continue, $viewurl);
+}
+
+/**
  * Perform one of the teacher's confirmed actions on slots and appointments, then redirect.
  *
  * Every case reads its ids from the request and checks them against the slot or student they load, through the
  * permission or rules function named in it, before anything is written. An action not listed here does nothing.
+ * A destructive action ({@see scheduler_teacher_confirmable_actions()}) runs only on a POST that confirms it
+ * ({@see scheduler_teacher_is_confirmed()}) with the session key; any other request for it only gets the
+ * confirmation page back and changes nothing.
  *
  * @param string $action the requested action ('what' parameter)
  * @param scheduler $scheduler the scheduler of the page
  * @param scheduler_permissions $permissions permissions of the current user in the scheduler
  * @param moodle_url $viewurl the URL to redirect to after the action has been performed
+ * @return string|null the confirmation page's markup to print instead of acting, null when the action ran or is none
  */
 function scheduler_teacher_action(
     string $action,
     scheduler $scheduler,
     scheduler_permissions $permissions,
     moodle_url $viewurl
-): void {
+): ?string {
     global $CFG, $DB, $USER;
 
+    if (!scheduler_teacher_is_confirmed()) {
+        $confirmation = scheduler_teacher_confirmation($action, $viewurl);
+        if ($confirmation !== null) {
+            return $confirmation;
+        }
+    }
+
+    if (!in_array($action, scheduler_teacher_state_changing_actions(), true)) {
+        return null;
+    }
     require_sesskey();
 
     switch ($action) {
@@ -584,10 +674,15 @@ function scheduler_teacher_action(
             redirect($viewurl);
             break;
     }
+    return null;
 }
 
-// Require valid session key for all actions.
-require_sesskey();
-
-// Any action handled here issues a redirect when finished.
-scheduler_teacher_action($action, $scheduler, $permissions, $viewurl);
+// Any action handled here issues a redirect when finished, except a destructive one not yet confirmed: that prints its
+// confirmation page. The session key is required by the action itself.
+$confirmation = scheduler_teacher_action($action, $scheduler, $permissions, $viewurl);
+if ($confirmation !== null) {
+    echo $output->header();
+    echo $confirmation;
+    echo $output->footer();
+    die;
+}

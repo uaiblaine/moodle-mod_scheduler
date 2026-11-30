@@ -565,9 +565,10 @@ class scheduler extends mvc_record_model
      * the gradebook grade.
      *
      * Never when the scheduler uses no grades. A student viewing their own grades is refused them while the gradebook
-     * hides them (the grade or its item, hidden or hidden until a date), unless they hold moodle/grade:viewhidden; no
-     * gradebook entry counts as visible. A viewer looking at another user's grades is answered true here and keeps
-     * the rules of the page that shows them (staff capabilities, seeotherstudentsresults).
+     * hides them (the grade or its item, hidden or hidden until a date), unless they hold moodle/grade:viewhidden,
+     * read with the lapse-aware {@see \mod_scheduler\permission\permissions_manager::holds()}; no gradebook entry
+     * counts as visible. A viewer looking at another user's grades is answered true here and keeps the rules of the
+     * page that shows them (staff capabilities, seeotherstudentsresults).
      *
      * @param int $studentid the student whose grades would be shown
      * @param int $viewerid the user who would see them
@@ -584,7 +585,7 @@ class scheduler extends mvc_record_model
         if ($info === null || !$info->hidden) {
             return true;
         }
-        return has_capability('moodle/grade:viewhidden', $this->get_context(), $viewerid);
+        return \mod_scheduler\permission\permissions_manager::holds('moodle/grade:viewhidden', $this->get_context(), $viewerid);
     }
 
     /**

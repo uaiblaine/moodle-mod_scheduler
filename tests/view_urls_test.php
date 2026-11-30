@@ -155,8 +155,14 @@ final class view_urls_test extends \advanced_testcase {
         $this->assertNotNull($this->viewurl);
         $this->assertNull($this->viewurl->get_param('sesskey'));
         $this->assertSame('view', $this->viewurl->get_param('what'));
-        // Control: a link that performs an action still carries the key.
-        $this->assertMatchesRegularExpression('/href="[^"]*what=deleteslot[^"]*sesskey=/', $html);
+        // The destructive links open the confirmation page: no key, no client-side confirm.
+        preg_match_all('/href="([^"]*what=(?:deleteslot|deleteslots|deleteunused|deleteonlymine)[^"]*)"/', $html, $matches);
+        $this->assertNotEmpty($matches[1]);
+        foreach ($matches[1] as $href) {
+            $this->assertStringNotContainsString('sesskey', $href);
+        }
+        // Control: a link that performs an action at once still carries the key.
+        $this->assertMatchesRegularExpression('/href="[^"]*what=(?:allowgroup|forbidgroup)[^"]*sesskey=/', $html);
     }
 
     /**

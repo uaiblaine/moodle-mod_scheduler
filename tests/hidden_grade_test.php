@@ -175,6 +175,32 @@ final class hidden_grade_test extends \advanced_testcase {
     }
 
     /**
+     * The viewhidden exception is the plugin's lapse-aware read: a student who also holds a teacher role whose
+     * enrolment is suspended is refused the hidden grade (the role outlives the enrolment); the same user with an
+     * active enrolment keeps it.
+     */
+    public function test_viewhidden_of_a_lapsed_role_does_not_show_a_hidden_grade(): void {
+        global $DB;
+        $gen = $this->getDataGenerator();
+        $user = $gen->create_and_enrol($this->course, 'student');
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'teacher']);
+        role_assign($roleid, $user->id, \context_course::instance($this->course->id)->id);
+        $context = $this->scheduler->get_context();
+        $this->set_item_hidden(true);
+        $userid = (int) $user->id;
+
+        // Control: the active teacher role sees the hidden grade.
+        $this->assertTrue(has_capability('moodle/grade:viewhidden', $context, $user));
+        $this->assertTrue($this->scheduler->can_view_grade_of($userid, $userid));
+
+        $instance = $DB->get_record('enrol', ['courseid' => $this->course->id, 'enrol' => 'manual'], '*', MUST_EXIST);
+        enrol_get_plugin('manual')->update_user_enrol($instance, $userid, ENROL_USER_SUSPENDED);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assertTrue(has_capability('moodle/grade:viewhidden', $context, $user), 'the role outlives the enrolment');
+        $this->assertFalse($this->scheduler->can_view_grade_of($userid, $userid));
+    }
+
+    /**
      * The student screen prints neither the appointment grade nor the total grade while the item is hidden, and both
      * once it is shown.
      */

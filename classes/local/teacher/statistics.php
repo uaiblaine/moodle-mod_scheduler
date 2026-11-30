@@ -23,8 +23,11 @@ use mod_scheduler\permission\scheduler_permissions;
  * Counts of the statistics screen (viewstatistics.php).
  *
  * A user who may see every teacher's slots ({@see scheduler_permissions::can_see_all_slots()}) gets the counts of
- * every slot; any other user those of their own slots only, in every count. The page builds one instance per request
- * and asks it every figure it prints, so no figure is read past that scope.
+ * the slots in their scope: every slot, or, in separate groups mode without accessallgroups
+ * ({@see scheduler_permissions::get_group_restriction()}), those of teachers who are members of one of their groups
+ * and their own ({@see scheduler_permissions::teacher_in_scope()}). Any other user gets those of their own slots
+ * only, in every count. The page builds one instance per request and asks it every figure it prints, so no figure
+ * is read past that scope.
  *
  * @package    mod_scheduler
  * @copyright  2026 Anderson Blaine
@@ -72,16 +75,31 @@ class statistics {
     }
 
     /**
-     * An SQL condition that a slot is of the teacher counted.
+     * An SQL condition that a slot is of a teacher in the viewer's scope: the one condition of every figure.
+     *
+     * The same scope as {@see scheduler_permissions::teacher_in_scope()}: the viewer's own slots, and with a group
+     * restriction those of the members of the restricted groups.
      *
      * @param string $column the slot's teacher column, e.g. 's.teacherid'
      * @return array [string $sql, array $params], the SQL to append after AND ('1 = 1' for every teacher)
      */
     protected function teacher_condition(string $column): array {
-        if ($this->teacherid === null) {
+        global $DB;
+
+        if ($this->teacherid !== null) {
+            return ["$column = :stteacher", ['stteacher' => $this->teacherid]];
+        }
+        $restriction = $this->permissions->get_group_restriction();
+        if ($restriction === null) {
             return ['1 = 1', []];
         }
-        return ["$column = :stteacher", ['stteacher' => $this->teacherid]];
+        $own = (int) $this->userid;
+        if (!$restriction) {
+            return ["$column = :stme", ['stme' => $own]];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($restriction, SQL_PARAMS_NAMED, 'stscope');
+        $sql = "($column = :stme OR $column IN (SELECT gm.userid FROM {groups_members} gm WHERE gm.groupid $insql))";
+        return [$sql, ['stme' => $own] + $params];
     }
 
     /**
@@ -94,7 +112,7 @@ class statistics {
     public function overall(array $attendees): \stdClass {
         global $DB;
 
-        $counts = self::overall_counts($this->scheduler, $attendees, $this->teacherid);
+        $counts = self::overall_counts($this->scheduler, $attendees, $this->teacherid, $this->teacher_condition('s.teacherid'));
 
         $sql = "SELECT COUNT(DISTINCT s.id)
                   FROM {scheduler_slots} s
@@ -184,14 +202,24 @@ class statistics {
      * @param scheduler $scheduler
      * @param array $attendees the students counted (the page's group filter applied), keyed by user id
      * @param int|null $teacherid count only the appointments in this teacher's slots, null for every teacher
+     * @param array|null $condition [string $sql, array $params] a condition on the slot (alias s) that replaces
+     *        $teacherid, as {@see teacher_condition()} builds it
      * @return \stdClass with int 'attended' and 'registered'
      */
-    public static function overall_counts(scheduler $scheduler, array $attendees, ?int $teacherid = null): \stdClass {
+    public static function overall_counts(
+        scheduler $scheduler,
+        array $attendees,
+        ?int $teacherid = null,
+        ?array $condition = null
+    ): \stdClass {
         global $DB;
 
         $params = ['schedulerid' => $scheduler->id];
         $teachersql = '';
-        if ($teacherid !== null) {
+        if ($condition !== null) {
+            $teachersql = 'AND ' . $condition[0];
+            $params += $condition[1];
+        } else if ($teacherid !== null) {
             $teachersql = 'AND s.teacherid = :teacherid';
             $params['teacherid'] = $teacherid;
         }
