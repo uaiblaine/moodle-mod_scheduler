@@ -489,6 +489,13 @@ final class group_scope_doors_test extends \advanced_testcase {
         $this->assertStringContainsString('value="' . $this->teacher1->id . '"', $actormenu);
         $this->assertStringNotContainsString('value="' . $this->teacher2->id . '"', $actormenu);
         $this->assertStringContainsString('value="' . $this->teacher2->id . '"', $menu($this->editor));
+
+        // An actor in no group has no current group (id 0, which lists every teacher): only the scope can narrow it.
+        $loose = $this->getDataGenerator()->create_and_enrol($this->course, 'scopedmanager');
+        $this->make_slot($loose, [$this->studenta]);
+        $loosemenu = $menu($loose);
+        $this->assertStringNotContainsString('value="' . $this->teacher1->id . '"', $loosemenu);
+        $this->assertStringNotContainsString('value="' . $this->teacher2->id . '"', $loosemenu);
     }
 
     /**

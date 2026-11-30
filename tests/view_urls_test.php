@@ -66,9 +66,8 @@ final class view_urls_test extends \advanced_testcase {
         $gen->create_group_member(['groupid' => $this->group->id, 'userid' => $this->student->id]);
         $instance = $gen->create_module('scheduler', [
             'course' => $this->course->id,
-            'groupmode' => SEPARATEGROUPS,
             'bookingrouping' => 0,
-        ]);
+        ], ['groupmode' => SEPARATEGROUPS]);
         $this->scheduler = scheduler::load_by_id($instance->id);
         for ($i = 0; $i < 26; $i++) {
             $slot = new slot($this->scheduler);
@@ -145,6 +144,11 @@ final class view_urls_test extends \advanced_testcase {
         $this->assertStringContainsString('A &amp; B', $html);
         $this->assertStringNotContainsString('A & B', $html);
         $this->assertStringNotContainsString('<x>', $html);
+        // The "your groups" message lists the teacher's own groups, escaped; the raw name appears nowhere in it.
+        $this->assertSame(1, preg_match('~<div class="groupmodeyourgroups">(.*?)</div>~s', $html, $message));
+        $this->assertStringContainsString('Only students in A &amp; B ', $message[1]);
+        $this->assertStringNotContainsString('A & B', $message[1]);
+        $this->assertStringNotContainsString('<x>', $message[1]);
         $this->assert_paging_links_without_sesskey($html);
         preg_match_all('/href="([^"]*what=(?:addsession|addslot|updateslot)[^"]*)"/', $html, $matches);
         $this->assertNotEmpty($matches[1]);

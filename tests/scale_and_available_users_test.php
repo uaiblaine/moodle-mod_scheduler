@@ -94,7 +94,16 @@ final class scale_and_available_users_test extends \advanced_testcase {
         $this->assertSame([(int) $student->id], $ids($scheduler->get_available_students([$group->id])));
         $this->assertSame([(int) $teacher->id], $ids($scheduler->get_available_teachers([$group->id => $group])));
 
-        $this->assertSame([], $scheduler->get_available_students([]));
+        // The empty list must not even read element 0: turn the warning into an exception, whatever failOnWarning does.
+        set_error_handler(function (int $no, string $str, string $file, int $line): bool {
+            throw new \ErrorException($str, 0, $no, $file, $line);
+        });
+        try {
+            $this->assertSame([], $scheduler->get_available_students([]));
+            $this->assertSame([], $scheduler->get_available_teachers([]));
+        } finally {
+            restore_error_handler();
+        }
         $this->assertSame(0, $scheduler->get_students_for_scheduling([]));
         // Control: no group filter at all lists the student.
         $this->assertArrayHasKey($student->id, $scheduler->get_available_students(0));
