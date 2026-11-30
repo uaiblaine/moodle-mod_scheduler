@@ -561,6 +561,34 @@ class scheduler extends mvc_record_model
     }
 
     /**
+     * Whether a viewer may be shown a student's grades in this scheduler: the appointment grades, the total grade and
+     * the gradebook grade.
+     *
+     * Never when the scheduler uses no grades. A student viewing their own grades is refused them while the gradebook
+     * hides them (the grade or its item, hidden or hidden until a date), unless they hold moodle/grade:viewhidden,
+     * read with the lapse-aware {@see \mod_scheduler\permission\permissions_manager::holds()}; no gradebook entry
+     * counts as visible. A viewer looking at another user's grades is answered true here and keeps the rules of the
+     * page that shows them (staff capabilities, seeotherstudentsresults).
+     *
+     * @param int $studentid the student whose grades would be shown
+     * @param int $viewerid the user who would see them
+     * @return bool
+     */
+    public function can_view_grade_of(int $studentid, int $viewerid): bool {
+        if (!$this->uses_grades()) {
+            return false;
+        }
+        if ($studentid !== $viewerid) {
+            return true;
+        }
+        $info = $this->get_gradebook_info($studentid);
+        if ($info === null || !$info->hidden) {
+            return true;
+        }
+        return \mod_scheduler\permission\permissions_manager::holds('moodle/grade:viewhidden', $this->get_context(), $viewerid);
+    }
+
+    /**
      * Get gradebook information for a particular student.
      * The return value is the student's entry from {@see grade_get_grades()} (grade, str_grade, hidden, ...),
      * not a grade_grade object.
@@ -1235,13 +1263,14 @@ class scheduler extends mvc_record_model
      *
      * @param string $capability the capability to look for
      * @param int|array $groupids - group id or array of group ids; if set, will only return users who are in these groups.
-     *                             (for legacy processing, allow also group objects and arrays of these)
+     *                             (for legacy processing, allow also group objects and arrays of these); an empty
+     *                             array returns nobody
      * @return \stdClass[] array of moodle user records
      */
     protected function get_available_users($capability, $groupids = 0) {
 
-        // If full group objects are given, reduce the array to only group ids.
-        if (is_array($groupids) && is_object(array_values($groupids)[0])) {
+        // If full group objects are given, reduce the array to only group ids. An empty array is no group: nobody.
+        if (is_array($groupids) && $groupids && is_object(reset($groupids))) {
             $groupids = array_keys($groupids);
         } else if (is_object($groupids)) {
             $groupids = $groupids->id;
@@ -1259,7 +1288,7 @@ class scheduler extends mvc_record_model
             foreach ($groupids as $groupid) {
                 $groupusers = get_enrolled_users(
                     $this->get_context(),
-                    'mod/scheduler:appoint',
+                    $capability,
                     $groupid,
                     'u.*',
                     null,

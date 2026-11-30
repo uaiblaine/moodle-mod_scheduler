@@ -673,6 +673,12 @@ class scheduler_appointment_info implements renderable
     public $showresult;
 
     /**
+     * @var bool whether the results may include the appointment's grade
+     *      ({@see \mod_scheduler\model\scheduler::can_view_grade_of()})
+     */
+    public $showgrade = false;
+
+    /**
      * Create appointment information for a new appointment in a slot.
      *
      * @param slot $slot the slot in question
@@ -709,6 +715,8 @@ class scheduler_appointment_info implements renderable
      * @return scheduler_appointment_info
      */
     public static function make_from_appointment(slot $slot, appointment $appointment, $onstudentside = true) {
+        global $USER;
+
         $info = new scheduler_appointment_info();
         $info->slot = $slot;
         $info->appointment = $appointment;
@@ -717,6 +725,7 @@ class scheduler_appointment_info implements renderable
         $info->showbookinginfo = true;
         $info->showstudentdata = $info->scheduler->uses_studentdata();
         $info->showresult   = true;
+        $info->showgrade = $info->scheduler->can_view_grade_of((int) $appointment->studentid, (int) $USER->id);
         $info->onstudentside = $onstudentside;
         $info->groupinfo = null;
 

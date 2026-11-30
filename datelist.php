@@ -65,7 +65,10 @@ if ($groupmode) {
 
 $scopemenukey = 'scopemenuself';
 if ($canseeothers) {
-    $teachers = $scheduler->get_available_teachers($currentgroupid);
+    // Only the teachers whose slots the viewer may see (in separate groups, those of the viewer's groups).
+    $teachers = \mod_scheduler\local\teacher\rules::for_current_user($scheduler)->teachers_in_scope(
+        $scheduler->get_available_teachers((int) $currentgroupid)
+    );
     $teachermenu = [];
     foreach ($teachers as $teacher) {
         $teachermenu[$teacher->id] = fullname($teacher);

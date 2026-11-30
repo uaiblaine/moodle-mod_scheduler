@@ -396,7 +396,12 @@ class provider implements
         $data = [
                 'studentid' => transform::user($record->studentid),
                 'attended' => transform::yesno($record->attended),
-                'grade' => self::$renderer->format_grade($scheduler, $record->grade),
+                // The renderer returns HTML (scale levels are escaped); the export is plain text, as in exportlib.php.
+                'grade' => html_entity_decode(
+                    strip_tags((string) self::$renderer->format_grade($scheduler, $record->grade)),
+                    ENT_QUOTES | ENT_HTML5,
+                    'UTF-8'
+                ),
                 'appointmentnote' => self::format_note(
                     $record->appointmentnote,
                     $record->appointmentnoteformat,

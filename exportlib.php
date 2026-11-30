@@ -233,6 +233,26 @@ function scheduler_export_request(
 }
 
 /**
+ * The groups among some that the current user may see in the scheduler: all of them when nothing bounds the user,
+ * else those of the user's group restriction
+ * ({@see \mod_scheduler\permission\scheduler_permissions::get_group_restriction()}), keys kept.
+ *
+ * @param scheduler $scheduler
+ * @param array $groups group records keyed by id
+ * @return array
+ */
+function scheduler_export_groups_in_scope(scheduler $scheduler, array $groups): array {
+    global $USER;
+
+    $permissions = new \mod_scheduler\permission\scheduler_permissions($scheduler->get_context(), (int) $USER->id);
+    $restriction = $permissions->get_group_restriction();
+    if ($restriction === null) {
+        return $groups;
+    }
+    return array_filter($groups, fn($group) => in_array((int) $group->id, $restriction, true));
+}
+
+/**
  * Get a list of all export fields available.
  *
  * @param scheduler $scheduler
@@ -1193,7 +1213,7 @@ class scheduler_grade_field extends scheduler_export_field
             return '';
         }
 
-        return $this->renderer->format_grade($slot->get_scheduler(), $appointment->grade);
+        return $this->plain_text($this->renderer->format_grade($slot->get_scheduler(), $appointment->grade));
     }
 }
 
@@ -1206,6 +1226,9 @@ class scheduler_grade_field extends scheduler_export_field
  */
 class scheduler_groups_single_field extends scheduler_export_field
 {
+    /** @var array[] the groups the current user may see, by scheduler id, once read */
+    protected $groupsinscope = [];
+
     /**
      * Retrieve the unique id (a string) for this field
      */
@@ -1231,8 +1254,22 @@ class scheduler_groups_single_field extends scheduler_export_field
      * @return bool
      */
     public function is_available(scheduler $scheduler) {
-        $g = groups_get_all_groups($scheduler->courseid, 0, $scheduler->get_cm()->groupingid);
-        return count($g) > 0;
+        return count($this->groups_in_scope($scheduler)) > 0;
+    }
+
+    /**
+     * The groups of the activity's grouping (any group when it has none) that the current user may see
+     * ({@see scheduler_export_groups_in_scope()}), read once per scheduler.
+     *
+     * @param scheduler $scheduler
+     * @return array group records keyed by id
+     */
+    protected function groups_in_scope(scheduler $scheduler): array {
+        if (!array_key_exists((int) $scheduler->id, $this->groupsinscope)) {
+            $groups = groups_get_all_groups($scheduler->courseid, 0, $scheduler->get_cm()->groupingid);
+            $this->groupsinscope[(int) $scheduler->id] = scheduler_export_groups_in_scope($scheduler, $groups);
+        }
+        return $this->groupsinscope[(int) $scheduler->id];
     }
 
     /**
@@ -1261,9 +1298,12 @@ class scheduler_groups_single_field extends scheduler_export_field
         $scheduler = $slot->get_scheduler();
         $groups = groups_get_user_groups($scheduler->courseid, $appointment->studentid);
         $groupingid = $scheduler->get_cm()->groupingid;
+        $visible = $this->groups_in_scope($scheduler);
         $gn = [];
         foreach ($groups[$groupingid] ?? [] as $groupid) {
-            $gn[] = groups_get_group_name($groupid);
+            if (array_key_exists($groupid, $visible)) {
+                $gn[] = groups_get_group_name($groupid);
+            }
         }
 
         return implode(',', $gn);
@@ -1284,12 +1324,13 @@ class scheduler_groups_multi_field extends scheduler_export_field
 
     /**
      * Load the course groups that become this field's columns: those of the activity's grouping, or all
-     * groups when it has none.
+     * groups when it has none, that the current user may see ({@see scheduler_export_groups_in_scope()}).
      *
      * @param scheduler $scheduler
      */
     public function __construct(scheduler $scheduler) {
-        $this->coursegroups = groups_get_all_groups($scheduler->courseid, 0, $scheduler->get_cm()->groupingid);
+        $groups = groups_get_all_groups($scheduler->courseid, 0, $scheduler->get_cm()->groupingid);
+        $this->coursegroups = scheduler_export_groups_in_scope($scheduler, $groups);
     }
 
     /**
@@ -2211,7 +2252,10 @@ class scheduler_export
             $slots = $this->fetch_slots($scheduler, (int) $userid, $groupids, $timerange);
             $this->build_page($scheduler, $fields, $slots, $mode, $includeempty);
         } else if ($pageperteacher) {
-            $teachers = $scheduler->get_teachers();
+            // A page per teacher whose slots the user may see: a page title names its teacher.
+            $teachers = \mod_scheduler\local\teacher\rules::for_current_user($scheduler)->teachers_in_scope(
+                $scheduler->get_teachers()
+            );
             foreach ($teachers as $teacher) {
                 $slots = $this->fetch_slots($scheduler, (int) $teacher->id, $groupids, $timerange);
                 $title = fullname($teacher);

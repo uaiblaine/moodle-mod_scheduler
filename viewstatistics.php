@@ -62,43 +62,16 @@ $rules = \mod_scheduler\local\teacher\rules::for_current_user($scheduler);
 $visiblegroups = $rules->get_visible_group_ids((int) $currentgroupid);
 $attendees = $rules->get_students_in_scope((int) $currentgroupid);
 
+// A user who may not see every teacher's slots gets the statistics of their own slots only.
+$stats = new \mod_scheduler\local\teacher\statistics($scheduler, $permissions, (int) $USER->id, $visiblegroups);
+
 switch ($subpage) {
     case 'overall':
-        $counts = \mod_scheduler\local\teacher\statistics::overall_counts($scheduler, $attendees ?: []);
+        $counts = $stats->overall($attendees ?: []);
         $attended = $counts->attended;
         $registered = $counts->registered;
-
-        $sql = '
-            SELECT
-            COUNT(DISTINCT(s.id))
-            FROM
-            {scheduler_slots} s
-            LEFT JOIN
-            {scheduler_appointment} a
-            ON
-            s.id = a.slotid
-            WHERE
-            s.schedulerid = ? AND
-            s.teacherid = ? AND
-            a.attended IS NULL
-            ';
-        $freeowned = $DB->count_records_sql($sql, [$scheduler->id, $USER->id]);
-
-        $sql = '
-            SELECT
-            COUNT(DISTINCT(s.id))
-            FROM
-            {scheduler_slots} s
-            LEFT JOIN
-            {scheduler_appointment} a
-            ON
-            s.id = a.slotid
-            WHERE
-            s.schedulerid = ? AND
-            s.teacherid != ? AND
-            a.attended IS NULL
-            ';
-        $freenotowned = $DB->count_records_sql($sql, [$scheduler->id, $USER->id]);
+        $freeowned = $counts->freeowned;
+        $freenotowned = $counts->freenotowned;
 
         $allattendees = ($attendees) ? count($attendees) : 0;
 
@@ -128,21 +101,7 @@ switch ($subpage) {
             $table->align = ['LEFT', 'CENTER'];
             $table->width = '70%';
             $table->data = [];
-            $sql = '
-                SELECT
-                a.studentid,
-                SUM(s.duration) as totaltime
-                FROM
-                {scheduler_slots} s,
-                {scheduler_appointment} a
-                WHERE
-                s.id = a.slotid AND
-                a.studentid > 0 AND
-                s.schedulerid = ?
-                GROUP BY
-                a.studentid
-                ';
-            if ($statrecords = $DB->get_records_sql($sql, [$scheduler->id])) {
+            if ($statrecords = $stats->student_durations()) {
                 foreach ($statrecords as $arecord) {
                     if (array_key_exists($arecord->studentid, $attendees)) {
                         $table->data[] = [fullname($attendees[$arecord->studentid]), $arecord->totaltime];
@@ -159,21 +118,7 @@ switch ($subpage) {
         break;
     case 'staffbreakdown':
         // Summed slot duration per teacher; a slot counts once per booked student.
-        $sql = "SELECT s.teacherid,
-                       SUM(s.duration) as totaltime
-                  FROM {scheduler_slots} s
-             LEFT JOIN {scheduler_appointment} a
-                    ON a.slotid = s.id
-                 WHERE
-                       s.schedulerid = :sid
-                       AND a.studentid IS NOT NULL";
-        $params = ['sid' => $scheduler->id];
-        [$groupsql, $groupparams] = \mod_scheduler\local\teacher\statistics::group_condition($visiblegroups, 'a.studentid');
-        $sql .= " AND $groupsql";
-        $params += $groupparams;
-
-        $sql .= " GROUP BY s.teacherid";
-        if ($statrecords = $DB->get_records_sql($sql, $params)) {
+        if ($statrecords = $stats->staff_durations()) {
             $table = new html_table();
             $table->attributes['class'] = 'table generaltable table-reboot table-hover table-striped';
             $table->width = '70%';
@@ -190,27 +135,7 @@ switch ($subpage) {
         break;
     case 'lengthbreakdown':
         // Number of booked start times per slot duration; slots of several teachers at one start time count once.
-        $sql = '
-            SELECT
-            s.starttime,
-            COUNT(*) as groupsize,
-            MAX(s.duration) as duration
-            FROM
-            {scheduler_slots} s
-            LEFT JOIN
-            {scheduler_appointment} a
-            ON
-            a.slotid = s.id
-            WHERE
-            a.studentid IS NOT NULL AND
-            schedulerid = :sid';
-        $params = ['sid' => $scheduler->id];
-        [$groupsql, $groupparams] = \mod_scheduler\local\teacher\statistics::group_condition($visiblegroups, 'a.studentid');
-        $sql .= " AND $groupsql";
-        $params += $groupparams;
-
-        $sql .= " GROUP BY s.starttime ORDER BY groupsize DESC";
-        if ($groupslots = $DB->get_records_sql($sql, $params)) {
+        if ($groupslots = $stats->booked_start_times()) {
             $table = new html_table();
             $table->attributes['class'] = 'table generaltable table-reboot table-hover table-striped';
             $table->head = [get_string('duration', 'scheduler'), get_string('appointments', 'scheduler')];
@@ -234,30 +159,9 @@ switch ($subpage) {
         }
         break;
     case 'groupbreakdown':
-        // Group size is the number of appointments at one start time, across all teachers; each size gets its
-        // number of occurrences and their summed duration.
-        $sql = "
-            SELECT
-            s.starttime,
-            COUNT(*) as groupsize,
-            MAX(s.duration) as duration
-            FROM
-            {scheduler_slots} s
-            LEFT JOIN
-            {scheduler_appointment} a
-            ON
-            a.slotid = s.id
-            WHERE
-            a.studentid IS NOT NULL AND
-            s.schedulerid = :sid";
-        $params = ['sid' => $scheduler->id];
-        [$groupsql, $groupparams] = \mod_scheduler\local\teacher\statistics::group_condition($visiblegroups, 's.teacherid');
-        $sql .= " AND $groupsql";
-        $params += $groupparams;
-
-        $sql .= " GROUP BY s.starttime
-                  ORDER BY groupsize DESC";
-        if ($groupslots = $DB->get_records_sql($sql, $params)) {
+        // Group size is the number of appointments at one start time, across the teachers counted; each size gets
+        // its number of occurrences and their summed duration.
+        if ($groupslots = $stats->booked_start_times()) {
             $table = new html_table();
             $table->attributes['class'] = 'table generaltable table-reboot table-hover table-striped';
             $table->head = [get_string('groupsize', 'scheduler'), get_string('occurrences', 'scheduler'),

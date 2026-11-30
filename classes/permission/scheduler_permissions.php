@@ -32,6 +32,12 @@ namespace mod_scheduler\permission;
  */
 class scheduler_permissions extends permissions_manager
 {
+    /** @var int[]|null|false the user's group restriction once read ({@see get_group_restriction()}), false before */
+    protected $grouprestriction = false;
+
+    /** @var bool[] whether each teacher is in the user's scope, keyed by teacher id, once read */
+    protected $teachersinscope = [];
+
     /**
      * scheduler_permissions constructor.
      *
@@ -45,14 +51,15 @@ class scheduler_permissions extends permissions_manager
     /**
      * Whether the user may see a slot in the teacher view.
      *
-     * Any slot with manageallappointments or canseeotherteachersbooking; their own slots with manage or attend.
+     * Any slot in the user's scope ({@see slot_in_scope()}) with manageallappointments or canseeotherteachersbooking;
+     * their own slots with manage or attend.
      *
      * @param \mod_scheduler\model\slot $slot
      * @return bool
      */
     public function teacher_can_see_slot(\mod_scheduler\model\slot $slot) {
         if ($this->has_any_capability(['manageallappointments', 'canseeotherteachersbooking'])) {
-            return true;
+            return $this->slot_in_scope($slot);
         } else if ($this->has_any_capability(['manage', 'attend'])) {
             return $this->userid == $slot->teacherid;
         } else {
@@ -61,13 +68,14 @@ class scheduler_permissions extends permissions_manager
     }
 
     /**
-     * Whether the user may edit a slot: any slot with manageallappointments, their own slots with manage.
+     * Whether the user may edit a slot: any slot in the user's scope ({@see slot_in_scope()}) with
+     * manageallappointments, their own slots with manage.
      *
      * @param \mod_scheduler\model\slot $slot
      * @return bool
      */
     public function can_edit_slot(\mod_scheduler\model\slot $slot) {
-        if ($this->has_capability('manageallappointments')) {
+        if ($this->has_capability('manageallappointments') && $this->slot_in_scope($slot)) {
             return true;
         } else if ($this->has_capability('manage')) {
             return $this->userid == $slot->teacherid;
@@ -106,14 +114,17 @@ class scheduler_permissions extends permissions_manager
     /**
      * Whether the user may see an appointment.
      *
-     * Any appointment with manageallappointments or canseeotherteachersbooking; the slot's teacher with attend;
-     * the appointment's student with appoint.
+     * Any appointment of a slot in the user's scope ({@see slot_in_scope()}) with manageallappointments or
+     * canseeotherteachersbooking; the slot's teacher with attend; the appointment's student with appoint.
      *
      * @param \mod_scheduler\model\appointment $app
      * @return bool
      */
     public function can_see_appointment(\mod_scheduler\model\appointment $app) {
-        if ($this->has_any_capability(['manageallappointments', 'canseeotherteachersbooking'])) {
+        if (
+            $this->has_any_capability(['manageallappointments', 'canseeotherteachersbooking'])
+            && $this->slot_in_scope($app->get_slot())
+        ) {
             return true;
         } else if ($this->has_capability('attend') && $this->userid == $app->get_slot()->teacherid) {
             return true;
@@ -127,14 +138,17 @@ class scheduler_permissions extends permissions_manager
     /**
      * Whether the user may edit the grade of an appointment.
      *
-     * Any appointment with manageallappointments or editallgrades. The slot's teacher while they
-     * hold manage or attend.
+     * Any appointment of a slot in the user's scope ({@see slot_in_scope()}) with manageallappointments or
+     * editallgrades. The slot's teacher while they hold manage or attend.
      *
      * @param \mod_scheduler\model\appointment $app
      * @return bool
      */
     public function can_edit_grade(\mod_scheduler\model\appointment $app) {
-        if ($this->has_any_capability(['manageallappointments', 'editallgrades'])) {
+        if (
+            $this->has_any_capability(['manageallappointments', 'editallgrades'])
+            && $this->slot_in_scope($app->get_slot())
+        ) {
             return true;
         } else {
             return $this->has_any_capability(['manage', 'attend']) && $this->userid == $app->get_slot()->teacherid;
@@ -144,14 +158,17 @@ class scheduler_permissions extends permissions_manager
     /**
      * Whether the user may mark an appointment as attended or not.
      *
-     * Any appointment with manageallappointments or editallattended. The slot's teacher while they
-     * hold manage or attend.
+     * Any appointment of a slot in the user's scope ({@see slot_in_scope()}) with manageallappointments or
+     * editallattended. The slot's teacher while they hold manage or attend.
      *
      * @param \mod_scheduler\model\appointment $app
      * @return bool
      */
     public function can_edit_attended(\mod_scheduler\model\appointment $app) {
-        if ($this->has_any_capability(['manageallappointments', 'editallattended'])) {
+        if (
+            $this->has_any_capability(['manageallappointments', 'editallattended'])
+            && $this->slot_in_scope($app->get_slot())
+        ) {
             return true;
         } else {
             return $this->has_any_capability(['manage', 'attend']) && $this->userid == $app->get_slot()->teacherid;
@@ -161,17 +178,105 @@ class scheduler_permissions extends permissions_manager
     /**
      * Whether the user may edit the notes of an appointment.
      *
-     * Any appointment with manageallappointments or editallnotes. The slot's teacher while they
-     * hold manage or attend.
+     * Any appointment of a slot in the user's scope ({@see slot_in_scope()}) with manageallappointments or
+     * editallnotes. The slot's teacher while they hold manage or attend.
      *
      * @param \mod_scheduler\model\appointment $app
      * @return bool
      */
     public function can_edit_notes(\mod_scheduler\model\appointment $app) {
-        if ($this->has_any_capability(['manageallappointments', 'editallnotes'])) {
+        if (
+            $this->has_any_capability(['manageallappointments', 'editallnotes'])
+            && $this->slot_in_scope($app->get_slot())
+        ) {
             return true;
         } else {
             return $this->has_any_capability(['manage', 'attend']) && $this->userid == $app->get_slot()->teacherid;
         }
+    }
+
+    /**
+     * The groups that bound what the user sees of other users in this activity: null when nothing bounds it (the
+     * activity is not in separate groups mode, or the user may access all groups), else the ids of the user's own
+     * groups in the activity's grouping, possibly none.
+     *
+     * In separate groups mode core reports the active group as 0 ("all") to a user who is in no group, and leaves the
+     * restriction to the module (groups_get_activity_group()); this is that restriction, the one source of
+     * {@see \mod_scheduler\local\teacher\rules::get_group_restriction()} and of {@see slot_in_scope()}.
+     *
+     * @return int[]|null
+     * @throws \coding_exception when the permissions were not built in an activity's context
+     */
+    public function get_group_restriction(): ?array {
+        if ($this->grouprestriction === false) {
+            $this->grouprestriction = $this->read_group_restriction();
+        }
+        return $this->grouprestriction;
+    }
+
+    /**
+     * Read the group restriction from the course module and the user's groups.
+     *
+     * @return int[]|null see {@see get_group_restriction()}
+     * @throws \coding_exception when the permissions were not built in an activity's context
+     */
+    protected function read_group_restriction(): ?array {
+        if ($this->context->contextlevel != CONTEXT_MODULE) {
+            throw new \coding_exception('The scheduler permissions need the context of the activity.');
+        }
+        $cm = get_coursemodule_from_id('scheduler', $this->context->instanceid, 0, false, MUST_EXIST);
+        if (
+            groups_get_activity_groupmode($cm) != SEPARATEGROUPS
+            || self::holds('moodle/site:accessallgroups', $this->context, (int) $this->userid)
+        ) {
+            return null;
+        }
+        $groups = groups_get_all_groups($cm->course, $this->userid, $cm->groupingid);
+        return array_map('intval', array_keys($groups));
+    }
+
+    /**
+     * Whether a teacher's slots are in the user's scope: the user's own, every teacher's when nothing bounds the user
+     * ({@see get_group_restriction()} is null), else those of a teacher who is a member of one of the user's groups.
+     *
+     * This is the scope of the teacher's slot list (teacherview.php lists the slots of the teachers of the active
+     * group): a slot in scope is shown with all its bookings, and a slot out of scope is reached by no direct id.
+     *
+     * @param int $teacherid
+     * @return bool
+     */
+    public function teacher_in_scope(int $teacherid): bool {
+        global $DB;
+
+        if ($teacherid === (int) $this->userid) {
+            return true;
+        }
+        $restriction = $this->get_group_restriction();
+        if ($restriction === null) {
+            return true;
+        }
+        if (!$restriction) {
+            return false;
+        }
+        if (!array_key_exists($teacherid, $this->teachersinscope)) {
+            [$insql, $params] = $DB->get_in_or_equal($restriction, SQL_PARAMS_NAMED, 'scopegrp');
+            $params['teacherid'] = $teacherid;
+            $this->teachersinscope[$teacherid] = $DB->record_exists_select(
+                'groups_members',
+                "userid = :teacherid AND groupid $insql",
+                $params
+            );
+        }
+        return $this->teachersinscope[$teacherid];
+    }
+
+    /**
+     * Whether a slot is in the user's scope: its teacher is ({@see teacher_in_scope()}).
+     *
+     * @param \mod_scheduler\model\slot $slot
+     * @return bool
+     */
+    public function slot_in_scope(\mod_scheduler\model\slot $slot): bool {
+        return $this->teacher_in_scope((int) $slot->teacherid);
     }
 }

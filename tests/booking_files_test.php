@@ -161,14 +161,17 @@ final class booking_files_test extends \advanced_testcase {
     }
 
     /**
-     * Files students upload are always sent as attachments; teacher-authored editor files keep the requested mode.
+     * Every area a non-XSS user can write is always sent as an attachment; booking instructions keep the requested mode.
      */
     public function test_student_uploads_are_always_downloaded(): void {
         $this->assertTrue(scheduler_pluginfile_forcedownload('studentfiles', false));
         $this->assertTrue(scheduler_pluginfile_forcedownload('studentfiles', true));
-        $this->assertFalse(scheduler_pluginfile_forcedownload('slotnote', false));
-        $this->assertFalse(scheduler_pluginfile_forcedownload('appointmentnote', false));
-        $this->assertTrue(scheduler_pluginfile_forcedownload('appointmentnote', true));
+        foreach (['slotnote', 'appointmentnote', 'teachernote'] as $area) {
+            $this->assertTrue(scheduler_pluginfile_forcedownload($area, false), $area);
+        }
+        // Control: the area only holders of RISK_XSS write keeps the requested mode.
+        $this->assertFalse(scheduler_pluginfile_forcedownload('bookinginstructions', false));
+        $this->assertTrue(scheduler_pluginfile_forcedownload('bookinginstructions', true));
     }
 
     /**
@@ -209,7 +212,8 @@ final class booking_files_test extends \advanced_testcase {
     }
 
     /**
-     * A slot note of a hidden slot is not served to a student who has not booked it; teachers still read it.
+     * A slot note of a hidden slot is not served to a student who has not booked it, nor to a teacher who may not see
+     * the slot in the teacher view (teacher 2, without canseeotherteachersbooking); the slot's teacher reads it.
      */
     public function test_slot_note_follows_the_slot_visibility(): void {
         global $DB;
@@ -219,7 +223,17 @@ final class booking_files_test extends \advanced_testcase {
         $this->assertNull($this->resolve_as($this->outsider, 'slotnote', $this->slotid));
         $this->assertNull($this->browse_as($this->outsider, 'slotnote', $this->slotid));
         $this->assertNotNull($this->resolve_as($this->student1, 'slotnote', $this->slotid));
+        $this->assertNull($this->resolve_as($this->teacher2, 'slotnote', $this->slotid));
+        $this->assertNull($this->browse_as($this->teacher2, 'slotnote', $this->slotid));
+        $this->assertNotNull($this->resolve_as($this->teacher1, 'slotnote', $this->slotid));
+
+        // Control: with canseeotherteachersbooking teacher 2 sees the slot in the teacher view, and reads its note.
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'teacher']);
+        assign_capability('mod/scheduler:canseeotherteachersbooking', CAP_ALLOW, $roleid, $this->context->id);
+        accesslib_clear_all_caches_for_unit_testing();
         $this->assertNotNull($this->resolve_as($this->teacher2, 'slotnote', $this->slotid));
+        assign_capability('mod/scheduler:canseeotherteachersbooking', CAP_INHERIT, $roleid, $this->context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
 
         $DB->set_field('scheduler_slots', 'hideuntil', 0, ['id' => $this->slotid]);
         $this->assertNotNull($this->resolve_as($this->outsider, 'slotnote', $this->slotid));

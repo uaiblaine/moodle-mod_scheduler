@@ -120,6 +120,9 @@ class mod_scheduler_renderer extends plugin_renderer_base
     /**
      * Get a list of levels in a grading scale.
      *
+     * The levels are formatted for HTML (format_string(), in the scale's own context): a scale is written by
+     * whoever may manage scales in its course, and its levels reach table cells, form statics and select options.
+     *
      * @param int $scaleid id number of the scale
      * @return array levels on the scale, keyed from 1 like the grades stored on it; empty if the scale does not exist
      */
@@ -129,9 +132,11 @@ class mod_scheduler_renderer extends plugin_renderer_base
         if (!array_key_exists($scaleid, $this->scalecache)) {
             $this->scalecache[$scaleid] = [];
             if ($scale = $DB->get_record('scale', ['id' => $scaleid])) {
+                $context = $scale->courseid ? \context_course::instance($scale->courseid, IGNORE_MISSING) : null;
+                $context = $context ?: \context_system::instance();
                 $levels = explode(',', $scale->scale);
                 foreach ($levels as $levelid => $value) {
-                    $this->scalecache[$scaleid][$levelid + 1] = $value;
+                    $this->scalecache[$scaleid][$levelid + 1] = format_string(trim($value), true, ['context' => $context]);
                 }
             }
         }
@@ -967,11 +972,14 @@ class mod_scheduler_renderer extends plugin_renderer_base
 
             $actions = '';
             if ($slot->editable) {
+                // Opens the server's confirmation page: navigation, so the session key stays out of the address.
                 $url = new moodle_url($slotman->actionurl, ['what' => 'deleteslot', 'slotid' => $slot->slotid]);
-                $confirmdelete = new confirm_action(get_string('confirmdelete-one', 'scheduler'));
-                $actions .= $this->action_icon($url, new pix_icon('t/delete', get_string('delete')), $confirmdelete);
+                $url->remove_params('sesskey');
+                $actions .= $this->action_icon($url, new pix_icon('t/delete', get_string('delete')));
 
+                // Opens the edit form: navigation, so the session key stays out of the address.
                 $url = new moodle_url($slotman->actionurl, ['what' => 'updateslot', 'slotid' => $slot->slotid]);
+                $url->remove_params('sesskey');
                 $actions .= $this->action_icon($url, new pix_icon('t/edit', get_string('edit')));
             }
 
@@ -1014,11 +1022,10 @@ class mod_scheduler_renderer extends plugin_renderer_base
 
             if ($slot->editable && $slot->isappointed) {
                 $url = new moodle_url($slotman->actionurl, ['what' => 'revokeall', 'slotid' => $slot->slotid]);
-                $confirmrevoke = new confirm_action(get_string('confirmrevoke', 'scheduler'));
+                $url->remove_params('sesskey');
                 $actions .= $this->action_icon(
                     $url,
-                    new thumbsdown_icon('t/no', get_string('revoke', 'scheduler'), 'mod_scheduler'),
-                    $confirmrevoke
+                    new thumbsdown_icon('t/no', get_string('revoke', 'scheduler'), 'mod_scheduler')
                 );
             }
 
@@ -1303,7 +1310,7 @@ class mod_scheduler_renderer extends plugin_renderer_base
                 $t->data[] = $row;
             }
 
-            if ($ai->scheduler->uses_grades()) {
+            if ($ai->showgrade) {
                 $row = new html_table_row();
                 $cell1 = new html_table_cell(get_string('grade', 'scheduler'));
                 $gradetext = $this->format_grade($ai->scheduler, $ai->appointment->grade, false);

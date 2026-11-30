@@ -82,11 +82,16 @@ class send_reminders extends \core\task\scheduled_task
                 $scheduler = \mod_scheduler\model\scheduler::load_by_id($slot->schedulerid);
                 $slotm = $scheduler->get_slot($slot->id);
                 $course = $scheduler->get_courserec();
+                $context = $scheduler->get_context();
 
                 // Send reminder to all students in the slot; one that fails does not keep it from the others.
                 foreach ($slotm->get_appointments() as $appointment) {
                     try {
                         $student = \core_user::get_user($appointment->studentid, '*', MUST_EXIST);
+                        // A student whose enrolment is suspended or has ended no longer takes part in the course.
+                        if (!is_enrolled($context, $student, '', true)) {
+                            continue;
+                        }
                         \core\cron::setup_user($student, $course);
                         \scheduler_messenger::send_slot_notification(
                             $slotm,

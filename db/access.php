@@ -39,6 +39,7 @@ $capabilities = [
     ],
 
     'mod/scheduler:appoint' => [
+        'riskbitmask' => RISK_SPAM,
         'captype' => 'write',
         'contextlevel' => CONTEXT_MODULE,
         'archetypes' => [
@@ -47,6 +48,7 @@ $capabilities = [
     ],
 
     'mod/scheduler:attend' => [
+        'riskbitmask' => RISK_PERSONAL,
         'captype' => 'read',
         'contextlevel' => CONTEXT_MODULE,
         'archetypes' => [
@@ -56,6 +58,7 @@ $capabilities = [
     ],
 
     'mod/scheduler:manage' => [
+        'riskbitmask' => RISK_PERSONAL | RISK_SPAM | RISK_DATALOSS,
         'captype' => 'write',
         'contextlevel' => CONTEXT_MODULE,
         'archetypes' => [
@@ -67,6 +70,7 @@ $capabilities = [
     ],
 
     'mod/scheduler:manageallappointments' => [
+        'riskbitmask' => RISK_PERSONAL | RISK_DATALOSS,
         'captype' => 'write',
         'contextlevel' => CONTEXT_MODULE,
         'archetypes' => [
@@ -87,6 +91,7 @@ $capabilities = [
     ],
 
     'mod/scheduler:canseeotherteachersbooking' => [
+        'riskbitmask' => RISK_PERSONAL,
         'captype' => 'read',
         'contextlevel' => CONTEXT_MODULE,
         'archetypes' => [
@@ -97,6 +102,7 @@ $capabilities = [
     ],
 
     'mod/scheduler:seeoverviewoutsideactivity' => [
+        'riskbitmask' => RISK_PERSONAL,
         'captype' => 'read',
         'contextlevel' => CONTEXT_MODULE,
         'archetypes' => [
@@ -108,6 +114,7 @@ $capabilities = [
     ],
 
     'mod/scheduler:editallattended' => [
+            'riskbitmask' => RISK_DATALOSS,
             'captype' => 'write',
             'contextlevel' => CONTEXT_MODULE,
             'archetypes' => [
@@ -118,6 +125,7 @@ $capabilities = [
     ],
 
     'mod/scheduler:editallgrades' => [
+            'riskbitmask' => RISK_DATALOSS,
             'captype' => 'write',
             'contextlevel' => CONTEXT_MODULE,
             'archetypes' => [
@@ -128,6 +136,7 @@ $capabilities = [
     ],
 
     'mod/scheduler:editallnotes' => [
+            'riskbitmask' => RISK_DATALOSS,
             'captype' => 'write',
             'contextlevel' => CONTEXT_MODULE,
             'archetypes' => [
@@ -166,6 +175,7 @@ $capabilities = [
     ],
 
     'mod/scheduler:seeotherstudentsbooking' => [
+        'riskbitmask' => RISK_PERSONAL,
         'captype' => 'read',
         'contextlevel' => CONTEXT_MODULE,
         'archetypes' => [
@@ -178,6 +188,7 @@ $capabilities = [
     ],
 
     'mod/scheduler:seeotherstudentsresults' => [
+        'riskbitmask' => RISK_PERSONAL,
         'captype' => 'read',
         'contextlevel' => CONTEXT_MODULE,
         'archetypes' => [

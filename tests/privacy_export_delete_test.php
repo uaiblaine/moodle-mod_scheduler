@@ -236,6 +236,38 @@ final class privacy_export_delete_test extends provider_testcase {
     }
 
     /**
+     * S4: a scale level is exported as plain text, as the grade export does; a numeric grade is unchanged.
+     */
+    public function test_export_writes_the_scale_level_as_plain_text(): void {
+        $dg = $this->getDataGenerator();
+        $course = $dg->create_course();
+        $dg->enrol_user($this->studenta->id, $course->id, 'student');
+        $dg->enrol_user($this->teacher->id, $course->id, 'teacher');
+        $scale = $dg->create_scale(['courseid' => $course->id, 'scale' => 'Poor,A & B,<b>Top</b>']);
+        $instance = $dg->create_module('scheduler', ['course' => $course->id, 'grade' => -$scale->id], [
+            'slottimes' => [time() + DAYSECS],
+            'slotteachers' => [$this->teacher->id],
+            'slotstudents' => [[$this->studenta->id]],
+        ]);
+        global $DB;
+        $slotid = (int) $DB->get_field('scheduler_slots', 'id', ['schedulerid' => $instance->id], MUST_EXIST);
+        $appid = $this->appid($slotid, $this->studenta);
+        $context = \context_module::instance((int) $instance->cmid);
+        $DB->set_field('scheduler_appointment', 'grade', 2, ['id' => $appid]);
+
+        provider::export_user_data(new approved_contextlist($this->studenta, 'mod_scheduler', [$context->id]));
+        $app = writer::with_context($context)->get_data(['slot ' . $slotid, 'appointment ' . $appid]);
+        $this->assertSame('A & B', $app->grade);
+
+        // Control: another level of the same scale, and the markup-free text of a level with tags.
+        writer::reset();
+        $DB->set_field('scheduler_appointment', 'grade', 3, ['id' => $appid]);
+        provider::export_user_data(new approved_contextlist($this->studenta, 'mod_scheduler', [$context->id]));
+        $app = writer::with_context($context)->get_data(['slot ' . $slotid, 'appointment ' . $appid]);
+        $this->assertSame('Top', $app->grade);
+    }
+
+    /**
      * The student's export carries their appointments, notes and files, and nothing of the other student
      * or of an activity outside the approved list.
      */

@@ -129,7 +129,7 @@ class rules {
      * The teacher to store on a slot, from the posted one.
      *
      * Without canscheduletootherteachers the posted id is ignored: a new slot is the user's own and an existing slot
-     * keeps its teacher. With it, the slot may go to any teacher of {@see scheduler::get_available_teachers()}; an
+     * keeps its teacher. With it, the slot may go to any teacher of {@see get_assignable_teachers()}; an
      * existing slot posted with its own teacher, or with none, keeps that teacher even if they are no longer
      * available.
      *
@@ -148,10 +148,33 @@ class rules {
             return (int) $existing->teacherid;
         }
 
-        if ($requested <= 0 || !array_key_exists($requested, $this->scheduler->get_available_teachers())) {
+        if ($requested <= 0 || !array_key_exists($requested, $this->get_assignable_teachers())) {
             throw new \moodle_exception('invaliduser', 'error');
         }
         return $requested;
+    }
+
+    /**
+     * The teachers a slot may be given to by a user who may schedule for other teachers: the activity's available
+     * teachers ({@see scheduler::get_available_teachers()}) in the user's scope
+     * ({@see scheduler_permissions::teacher_in_scope()}). The slot form offers this list and
+     * {@see resolve_slot_teacher()} accepts nothing else.
+     *
+     * @return array user records keyed by id
+     */
+    public function get_assignable_teachers(): array {
+        return $this->teachers_in_scope($this->scheduler->get_available_teachers());
+    }
+
+    /**
+     * The teachers among some user records who are in the user's scope
+     * ({@see scheduler_permissions::teacher_in_scope()}), keys kept.
+     *
+     * @param array $teachers user records keyed by id
+     * @return array
+     */
+    public function teachers_in_scope(array $teachers): array {
+        return array_filter($teachers, fn($teacher) => $this->permissions->teacher_in_scope((int) $teacher->id));
     }
 
     /**
@@ -217,7 +240,14 @@ class rules {
             && ($teacherid === $this->userid || $this->has('mod/scheduler:canscheduletootherteachers'));
         return array_filter($conflicts, function ($conflict) use ($seeall, $forteacher, $teacherid) {
             $owner = (int) $conflict->teacherid;
-            if ($owner === $this->userid || ($forteacher && $owner === $teacherid)) {
+            if ($owner === $this->userid) {
+                return true;
+            }
+            // Another teacher's slot is described only when that teacher is in the viewer's group scope.
+            if (!$this->permissions->teacher_in_scope($owner)) {
+                return false;
+            }
+            if ($forteacher && $owner === $teacherid) {
                 return true;
             }
             return $seeall && (int) $conflict->isself === 1;
@@ -225,22 +255,14 @@ class rules {
     }
 
     /**
-     * The groups that bound what the user sees of other users in this activity: null when nothing bounds it (the
-     * activity is not in separate groups mode, or the user may access all groups), else the ids of the user's own
-     * groups in the activity's grouping, possibly none.
-     *
-     * In separate groups mode core reports the active group as 0 ("all") to a user who is in no group, and leaves the
-     * restriction to the module (groups_get_activity_group()); this is that restriction.
+     * The groups that bound what the user sees of other users in this activity: null when nothing bounds it, else the
+     * ids of the user's own groups in the activity's grouping, possibly none. Read from the user's permissions
+     * ({@see scheduler_permissions::get_group_restriction()}), the one source the slot scope shares.
      *
      * @return int[]|null
      */
     public function get_group_restriction(): ?array {
-        $cm = $this->scheduler->get_cm();
-        if (groups_get_activity_groupmode($cm) != SEPARATEGROUPS || $this->has('moodle/site:accessallgroups')) {
-            return null;
-        }
-        $groups = groups_get_all_groups($this->scheduler->courseid, $this->userid, $cm->groupingid);
-        return array_map('intval', array_keys($groups));
+        return $this->permissions->get_group_restriction();
     }
 
     /**

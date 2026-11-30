@@ -15,7 +15,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Course index page: lists the scheduler instances in a course.
+ * Course index page: Moodle 5.0 and later list a course's activities on the activity overview page,
+ * so this page only sends the visitor there.
  *
  * @package    mod_scheduler
  * @copyright  2011 Henning Bostelmann and others (see README.txt)
@@ -23,85 +24,10 @@
  */
 
 require_once(dirname(dirname(dirname(__FILE__))) . '/config.php');
-require_once(dirname(__FILE__) . '/lib.php');
 
 $id = required_param('id', PARAM_INT);   // Course id.
 
 $course = $DB->get_record('course', ['id' => $id], '*', MUST_EXIST);
+require_course_login($course);
 
-// Moodle 5.0 and later list a course's activities on the activity overview page; the code below serves older versions.
-if ($CFG->version > 2025041400) {
-    \core_courseformat\activityoverviewbase::redirect_to_overview_page($id, 'scheduler');
-}
-
-$PAGE->set_url('/mod/scheduler/index.php', ['id' => $id]);
-$PAGE->set_pagelayout('incourse');
-
-$coursecontext = context_course::instance($id);
-require_login($course->id);
-
-$event = \mod_scheduler\event\course_module_instance_list_viewed::create([
-    'context' => $coursecontext,
-]);
-$event->add_record_snapshot('course', $course);
-$event->trigger();
-
-// Get all required strings.
-
-$strschedulers = get_string('modulenameplural', 'scheduler');
-$strscheduler  = get_string('modulename', 'scheduler');
-
-// Print the header.
-
-$title = $course->shortname . ': ' . $strschedulers;
-$PAGE->set_title($title);
-$PAGE->set_heading($course->fullname);
-echo $OUTPUT->header($course);
-
-
-// Get all the appropriate data.
-
-if (!$schedulers = get_all_instances_in_course('scheduler', $course)) {
-    notice(get_string('noschedulers', 'scheduler'), "../../course/view.php?id=$course->id");
-    die;
-}
-
-// Print the list of instances.
-
-$timenow = time();
-$strname  = get_string('name');
-$strweek  = get_string('week');
-$strtopic  = get_string('topic');
-
-$table = new html_table();
-
-if ($course->format == 'weeks') {
-    $table->head = [$strweek, $strname];
-    $table->align = ['CENTER', 'LEFT'];
-} else if ($course->format == 'topics') {
-    $table->head = [$strtopic, $strname];
-    $table->align = ['CENTER', 'LEFT', 'LEFT', 'LEFT'];
-} else {
-    $table->head = [$strname];
-    $table->align = ['LEFT', 'LEFT', 'LEFT'];
-}
-
-foreach ($schedulers as $scheduler) {
-    $url = new moodle_url('/mod/scheduler/view.php', ['id' => $scheduler->coursemodule]);
-    // Show dimmed if the mod is hidden.
-    $attr = $scheduler->visible ? null : ['class' => 'dimmed'];
-    $link = html_writer::link($url, $scheduler->name, $attr);
-    if ($scheduler->visible || has_capability('moodle/course:viewhiddenactivities', $coursecontext)) {
-        if ($course->format == 'weeks' || $course->format == 'topics') {
-            $table->data[] = [$scheduler->section, $link];
-        } else {
-            $table->data[] = [$link];
-        }
-    }
-}
-
-echo html_writer::table($table);
-
-// Finish the page.
-
-echo $OUTPUT->footer($course);
+\core_courseformat\activityoverviewbase::redirect_to_overview_page($course->id, 'scheduler');

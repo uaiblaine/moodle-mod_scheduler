@@ -5,6 +5,33 @@ notes are in `CHANGES.md`.
 
 ## Unreleased
 
+- Version 2026113002. Fixes from an external security audit, each with refusal tests:
+  - Files in the slot note, appointment note and confidential note areas are always served as
+    downloads: those areas are written by non-editing teachers, whose capabilities carry no
+    XSS risk, so an uploaded HTML file no longer runs on the site.
+  - A message a teacher sends to students goes through Moodle's text cleaning and names the course.
+  - A grade hidden in the gradebook (item, grade or "hidden until") is no longer shown to the
+    student on the booking details, the slot list, the appointment page or the outline and
+    complete reports.
+  - In separate groups, a user without "Access all groups" reaches only the slots of teachers in
+    their groups on every route that takes a slot or appointment id (appointment page, attended
+    toggle, files, slot actions, delete all), as the slot list already did; the student lookup
+    service, the export's group columns and teacher pages, the date list, the course overview,
+    conflict details and the slot form's teacher list follow the same scope.
+  - The statistics of a teacher who sees only their own slots count only their own slots; the
+    group breakdown filters by the student's group.
+  - "Add slots" refuses a request that would create more than 1000 slots, in the form and in the
+    action, and requires a positive exclusivity when it is enabled.
+  - Paging, selects and screen links no longer carry the session key.
+  - A booking group is recorded only for students who are members of it; "forbid group" runs
+    under the booking lock.
+  - Reminders are no longer sent to students whose enrolment is suspended or has ended.
+  - Group names, scale levels and the names in HTML mail bodies are escaped; the privacy export
+    writes scale levels as plain text.
+  - Capabilities declare their risks (personal data, data loss, spam).
+  - Removed dead code: the unused `classes/manager.php` and the pre-5.0 course index listing.
+
+
 - Version 2026113001 (upstream's date scheme). Security and privacy fixes from the fork's first
   audit, each with refusal tests:
   - The `mod_scheduler_studentid` web service checks the activity context, refuses guests and

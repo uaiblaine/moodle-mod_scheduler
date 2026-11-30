@@ -1,0 +1,2 @@
+# The user outline shows the grade whenever the scheduler is graded.
+s~if \(\$scheduler->can_view_grade_of\(\(int\) \$user->id, \(int\) \$USER->id\)\) \{\n        \$grade = \$scheduler->get_gradebook_info\(\$user->id\);\n        if \(\$grade\) \{\n            \$text~if (\$scheduler->uses_grades()) {\n        \$grade = \$scheduler->get_gradebook_info(\$user->id);\n        if (\$grade) {\n            \$text~s;

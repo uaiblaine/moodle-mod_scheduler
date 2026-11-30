@@ -214,6 +214,44 @@ final class teacher_doors_test extends \advanced_testcase {
     }
 
     /**
+     * H1: the HTML body of a message is cleaned for every format and the message names the course.
+     */
+    public function test_sendmessage_body_is_cleaned(): void {
+        $this->setUser($this->teacher);
+        $body = '<strong>ok</strong><script>alert(1)</script><img src=x onerror=alert(1)>';
+        foreach ([FORMAT_HTML, FORMAT_MARKDOWN, FORMAT_MOODLE] as $format) {
+            $message = scheduler_build_invitation($this->scheduler, $this->teacher, $this->student->id, 'Hi', $body, $format);
+            $this->assertStringNotContainsString('<script', $message->fullmessagehtml, "format {$format}");
+            $this->assertStringNotContainsString('onerror', $message->fullmessagehtml, "format {$format}");
+            $this->assertSame((int) $this->course->id, (int) $message->courseid);
+        }
+        // Control: markup the cleaner allows survives.
+        $message = scheduler_build_invitation($this->scheduler, $this->teacher, $this->student->id, 'Hi', $body, FORMAT_HTML);
+        $this->assertStringContainsString('<strong>ok</strong>', $message->fullmessagehtml);
+    }
+
+    /**
+     * H1, through the door: the sent notification's stored HTML carries no script.
+     */
+    public function test_sendmessage_door_sends_cleaned_html(): void {
+        global $DB;
+        $this->setUser($this->teacher);
+        $url = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
+        $data = [
+            'recipient' => [$this->student->id => 1],
+            'copytomyself' => 0,
+            'subject' => 'Hello',
+            'body' => ['text' => '<strong>ok</strong><script>alert(1)</script>', 'format' => FORMAT_HTML],
+        ];
+        $sink = $this->redirectMessages();
+        $this->call_redirecting(fn() => scheduler_action_dosendmessage($this->scheduler, $data, $url));
+        $html = $sink->get_messages()[0]->fullmessagehtml;
+        $sink->close();
+        $this->assertStringNotContainsString('<script', $html);
+        $this->assertStringContainsString('<strong>ok</strong>', $html);
+    }
+
+    /**
      * Form data of "add session" for tomorrow 10:00-11:00 in two 30-minute slots.
      *
      * @param int $teacherid posted teacher
@@ -257,6 +295,95 @@ final class teacher_doors_test extends \advanced_testcase {
     private function count_slots(\stdClass $teacher): int {
         global $DB;
         return $DB->count_records('scheduler_slots', ['schedulerid' => $this->scheduler->id, 'teacherid' => $teacher->id]);
+    }
+
+    /**
+     * An "add session" form bound to the test scheduler.
+     *
+     * @return \scheduler_addsession_form
+     */
+    private function session_form(): \scheduler_addsession_form {
+        $url = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
+        return new \scheduler_addsession_form($url, $this->scheduler, $this->scheduler->get_cm(), '');
+    }
+
+    /**
+     * Session data that spans a month in five-minute slots: far over the limit of one request.
+     *
+     * @return \stdClass
+     */
+    private function huge_session(): \stdClass {
+        $data = $this->session_data((int) $this->teacher->id, false);
+        $data->rangeend = $data->rangestart + 30 * DAYSECS;
+        $data->starthour = 0;
+        $data->endhour = 23;
+        $data->endminute = 55;
+        $data->duration = 5;
+        return $data;
+    }
+
+    /**
+     * M5a: a session that would add more slots than the limit is refused by the form and by the action, which
+     * inserts nothing; a small session is accepted by both.
+     */
+    public function test_addsession_slot_count_is_limited(): void {
+        $url = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
+        $this->setUser($this->teacher);
+
+        $errors = $this->session_form()->validation((array) $this->huge_session(), []);
+        $this->assertArrayHasKey('rangeend', $errors);
+        $this->assertStringContainsString('at most 1000', $errors['rangeend']);
+        $this->assertSame([], $this->session_form()->validation((array) $this->session_data((int) $this->teacher->id, false), []));
+
+        $this->assert_refused(
+            'toomanyslots',
+            fn() => scheduler_action_doaddsession($this->scheduler, $this->huge_session(), $url)
+        );
+        $this->assertSame(0, $this->count_slots($this->teacher));
+
+        // Control: the small session of the other tests is created.
+        $this->call_redirecting(
+            fn() => scheduler_action_doaddsession($this->scheduler, $this->session_data((int) $this->teacher->id, false), $url)
+        );
+        $this->assertSame(2, $this->count_slots($this->teacher));
+    }
+
+    /**
+     * M5a: the count mirrors what the action creates (two slots on each of the chosen weekdays).
+     */
+    public function test_addsession_count_matches_the_action(): void {
+        $url = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
+        $this->setUser($this->teacher);
+        $data = $this->session_data((int) $this->teacher->id, false);
+        $data->rangeend = $data->rangestart + 6 * DAYSECS;
+        $data->sunday = 0;
+        $data->saturday = 0;
+        $expected = local\teacher\session_size::count_slots($data);
+        $this->call_redirecting(fn() => scheduler_action_doaddsession($this->scheduler, $data, $url));
+        $this->assertSame($expected, $this->count_slots($this->teacher));
+        $this->assertGreaterThan(2, $expected);
+    }
+
+    /**
+     * M5b: exclusivity must be positive when enabled, in the form and in the action; disabled it is not read.
+     */
+    public function test_addsession_exclusivity_must_be_positive(): void {
+        $url = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
+        $this->setUser($this->teacher);
+        $data = $this->session_data((int) $this->teacher->id, false);
+        $data->exclusivity = -1;
+
+        $errors = $this->session_form()->validation((array) $data, []);
+        $this->assertArrayHasKey('exclusivitygroup', $errors);
+        $this->assert_refused('exclusivitypositive', fn() => scheduler_action_doaddsession($this->scheduler, $data, $url));
+        $this->assertSame(0, $this->count_slots($this->teacher));
+
+        // Control: switched off, the value is not read; positive is accepted.
+        $data->exclusivityenable = 0;
+        $this->assertArrayNotHasKey('exclusivitygroup', $this->session_form()->validation((array) $data, []));
+        $data->exclusivityenable = 1;
+        $data->exclusivity = 2;
+        $this->assertArrayNotHasKey('exclusivitygroup', $this->session_form()->validation((array) $data, []));
     }
 
     /**

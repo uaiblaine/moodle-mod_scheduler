@@ -25,6 +25,7 @@
 namespace mod_scheduler;
 
 use PHPUnit\Framework\Attributes\CoversFunction;
+use PHPUnit\Framework\Attributes\DataProvider;
 use mod_scheduler\local\teacher\rules;
 use mod_scheduler\model\scheduler;
 use mod_scheduler\model\slot;
@@ -41,6 +42,8 @@ use mod_scheduler\permission\scheduler_permissions;
  */
 #[CoversFunction('scheduler_teacher_action')]
 #[CoversFunction('scheduler_teacher_require_screen')]
+#[CoversFunction('scheduler_teacher_confirmation')]
+#[CoversFunction('scheduler_teacher_is_confirmed')]
 final class teacher_actions_test extends \advanced_testcase {
     /** @var \stdClass course */
     private $course;
@@ -146,7 +149,7 @@ final class teacher_actions_test extends \advanced_testcase {
      */
     private function act(\stdClass $user, string $action, array $params = []): void {
         $this->setUser($user);
-        $_POST = $params + ['sesskey' => sesskey()];
+        $_POST = $params + ['sesskey' => sesskey(), 'confirm' => 1];
         $permissions = new scheduler_permissions($this->scheduler->get_context(), $user->id);
         $viewurl = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
         \scheduler_teacher_action($action, $this->scheduler, $permissions, $viewurl);
@@ -340,6 +343,47 @@ final class teacher_actions_test extends \advanced_testcase {
     }
 
     /**
+     * L3a: a slot saved with a booking group gives the group's id only to the students who are members of it; the
+     * others are booked as themselves, since members of the group may cancel the group's bookings.
+     */
+    public function test_save_slot_group_id_only_for_members(): void {
+        global $DB;
+        $gen = $this->getDataGenerator();
+        $group = $gen->create_group(['courseid' => $this->course->id]);
+        $gen->create_group_member(['groupid' => $group->id, 'userid' => $this->teacher->id]);
+        $gen->create_group_member(['groupid' => $group->id, 'userid' => $this->student->id]);
+        $this->setUser($this->teacher);
+        $editor = fn() => ['text' => '', 'format' => FORMAT_HTML, 'itemid' => file_get_unused_draft_itemid()];
+        $data = (object) [
+            'starttime' => time() + 2 * DAYSECS,
+            'duration' => 15,
+            'exclusivityenable' => 1,
+            'exclusivity' => 3,
+            'teacherid' => $this->teacher->id,
+            'appointmentlocation' => '',
+            'visibility' => $this->scheduler->visibility,
+            'meetingurl' => '',
+            'hideuntil' => time(),
+            'emaildate' => 0,
+            'notes_editor' => $editor(),
+            'bookinggroupid' => $group->id,
+            'appointment_repeats' => 2,
+            'deletestudent' => [0, 0],
+            'appointid' => [0, 0],
+            'studentid' => [$this->student->id, $this->student2->id],
+            'grade' => [-1, -1],
+            'appointmentnote_editor' => [$editor(), $editor()],
+            'teachernote_editor' => [$editor(), $editor()],
+        ];
+        $url = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
+        $slot = (new \scheduler_editslot_form($url, $this->scheduler, $this->scheduler->get_cm(), ''))->save_slot(0, $data);
+
+        $groupids = $DB->get_records_menu('scheduler_appointment', ['slotid' => $slot->id], '', 'studentid, bookinggroupid');
+        $this->assertSame((int) $group->id, (int) $groupids[$this->student->id], 'the member carries the group');
+        $this->assertSame(0, (int) $groupids[$this->student2->id], 'a student outside the group does not');
+    }
+
+    /**
      * deleteall: refused without manageallappointments; the editing teacher deletes every slot.
      */
     public function test_deleteall(): void {
@@ -430,7 +474,7 @@ final class teacher_actions_test extends \advanced_testcase {
     public function test_action_requires_sesskey(): void {
         $own = $this->make_slot($this->teacher);
         $this->setUser($this->teacher);
-        $_POST = ['slotid' => $own->id, 'sesskey' => 'wrong'];
+        $_POST = ['slotid' => $own->id, 'sesskey' => 'wrong', 'confirm' => 1];
         $permissions = new scheduler_permissions($this->scheduler->get_context(), $this->teacher->id);
         try {
             \scheduler_teacher_action('deleteslot', $this->scheduler, $permissions, new \moodle_url('/'));
@@ -439,6 +483,137 @@ final class teacher_actions_test extends \advanced_testcase {
             $this->assertSame('invalidsesskey', $e->errorcode);
         }
         $this->assertTrue(self::exists($own));
+    }
+
+    /**
+     * The destructive actions.
+     *
+     * @return array action name => [action name]
+     */
+    public static function destructive_provider(): array {
+        $names = ['deleteslot', 'deleteslots', 'deleteall', 'deleteunused', 'deleteallunused', 'deleteonlymine', 'revokeall'];
+        return array_combine($names, array_map(fn($name) => [$name], $names));
+    }
+
+    /**
+     * What a destructive action changes: the slots and the bookings of the scheduler.
+     *
+     * @return int[] [slots, appointments]
+     */
+    private function destructive_state(): array {
+        global $DB;
+        return [
+            $this->count_slots(),
+            $DB->count_records_sql(
+                'SELECT COUNT(a.id) FROM {scheduler_appointment} a JOIN {scheduler_slots} s ON s.id = a.slotid
+                  WHERE s.schedulerid = ?',
+                [$this->scheduler->id]
+            ),
+        ];
+    }
+
+    /**
+     * A destructive action runs only on a POST that confirms it, with the session key: a request without the
+     * confirmation, or confirming by query string, gets the confirmation page and changes nothing; a confirmation
+     * without the key is refused; the confirmed POST with the key acts (the control).
+     *
+     * @param string $action
+     */
+    #[DataProvider('destructive_provider')]
+    public function test_destructive_action_needs_a_server_side_confirmation(string $action): void {
+        $own = $this->make_slot($this->teacher, [$this->student]);
+        $own2 = $this->make_slot($this->teacher);
+        $this->make_slot($this->teacher2, [$this->student2]);
+        $actor = in_array($action, ['deleteall', 'deleteallunused'], true) ? $this->editor : $this->teacher;
+        $params = [];
+        if ($action === 'deleteslot' || $action === 'revokeall') {
+            $params = ['slotid' => $own->id];
+        } else if ($action === 'deleteslots') {
+            $params = ['items' => "{$own->id},{$own2->id}"];
+        }
+        $before = $this->destructive_state();
+        $permissions = new scheduler_permissions($this->scheduler->get_context(), $actor->id);
+        $viewurl = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
+        $this->setUser($actor);
+
+        // A link: the parameters in the query string, even with the key and a confirm flag, never act.
+        $_POST = [];
+        $_GET = $params + ['what' => $action, 'confirm' => 1, 'sesskey' => sesskey()];
+        $page = \scheduler_teacher_action($action, $this->scheduler, $permissions, $viewurl);
+        $this->assertIsString($page, 'a GET gets the confirmation page');
+        $this->assertStringContainsString('name="confirm" value="1"', $page);
+        $this->assertStringContainsString('name="what" value="' . $action . '"', $page);
+        $this->assertStringContainsString('name="sesskey"', $page);
+        foreach ($params as $name => $value) {
+            $this->assertStringContainsString('name="' . $name . '" value="' . $value . '"', $page);
+        }
+        $this->assertSame($before, $this->destructive_state());
+
+        // A POST with the key that does not confirm.
+        $_GET = [];
+        $_POST = $params + ['sesskey' => sesskey()];
+        $this->assertIsString(\scheduler_teacher_action($action, $this->scheduler, $permissions, $viewurl));
+        $this->assertSame($before, $this->destructive_state());
+
+        // A confirming POST with a wrong key.
+        $_POST = $params + ['confirm' => 1, 'sesskey' => 'wrong'];
+        try {
+            \scheduler_teacher_action($action, $this->scheduler, $permissions, $viewurl);
+            $this->fail('Expected the invalidsesskey refusal');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('invalidsesskey', $e->errorcode);
+        }
+        $this->assertSame($before, $this->destructive_state());
+
+        // Control: the confirming POST with the key acts.
+        $this->assert_accepted($actor, $action, $params);
+        $this->assertNotSame($before, $this->destructive_state());
+    }
+
+    /**
+     * The confirmation page names the action's own message and cancels back to the view.
+     */
+    public function test_confirmation_page_carries_the_message_and_a_cancel(): void {
+        $this->setUser($this->teacher);
+        $_GET = ['slotid' => 5];
+        $viewurl = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
+        $page = \scheduler_teacher_confirmation('deleteslot', $viewurl);
+        $this->assertStringContainsString(get_string('confirmdelete-one', 'scheduler'), $page);
+        $this->assertStringContainsString('view.php', $page);
+        $this->assertNull(\scheduler_teacher_confirmation('saveseen', $viewurl));
+        $_GET = [];
+    }
+
+    /**
+     * The actions that only open a form need no session key (their forms post their own); every state-changing
+     * action does, and the list of them is the controller's switch.
+     */
+    public function test_only_state_changing_actions_need_a_session_key(): void {
+        global $CFG;
+        $this->setUser($this->teacher);
+        $permissions = new scheduler_permissions($this->scheduler->get_context(), $this->teacher->id);
+        $viewurl = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
+        $_POST = [];
+        $_GET = [];
+        foreach (['addslot', 'addsession', 'updateslot', 'schedule', 'schedulegroup', 'sendmessage', 'view'] as $screen) {
+            $this->assertNull(\scheduler_teacher_action($screen, $this->scheduler, $permissions, $viewurl), $screen);
+        }
+        // Control: each state-changing action refuses a request without the key.
+        $changing = \scheduler_teacher_state_changing_actions();
+        foreach ($changing as $action) {
+            $_POST = ['confirm' => 1, 'slotid' => 1, 'items' => '1', 'studentid' => 1];
+            try {
+                \scheduler_teacher_action($action, $this->scheduler, $permissions, $viewurl);
+                $this->fail("Expected the invalidsesskey refusal of {$action}");
+            } catch (\moodle_exception $e) {
+                $this->assertContains($e->errorcode, ['invalidsesskey', 'missingparam'], $action);
+            }
+        }
+        // The list is the switch: every case of scheduler_teacher_action() is in it, and nothing else.
+        $source = file_get_contents($CFG->dirroot . '/mod/scheduler/teacherview.controller.php');
+        $body = substr($source, strpos($source, 'function scheduler_teacher_action('));
+        preg_match_all("/^        case '(\\w+)':/m", $body, $cases);
+        $this->assertEqualsCanonicalizing($cases[1], $changing);
     }
 
     /**

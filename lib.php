@@ -178,6 +178,7 @@ function scheduler_delete_instance($id) {
  * @return object an information object as defined above
  */
 function scheduler_user_outline($course, $user, $mod, $scheduler) {
+    global $USER;
 
     $scheduler = scheduler::load_by_coursemodule_id($mod->id);
     $upcoming = count($scheduler->get_upcoming_slots_for_student($user->id));
@@ -190,7 +191,7 @@ function scheduler_user_outline($course, $user, $mod, $scheduler) {
         $text .= get_string('outlineappointments', 'scheduler', $a);
     }
 
-    if ($scheduler->uses_grades()) {
+    if ($scheduler->can_view_grade_of((int) $user->id, (int) $USER->id)) {
         $grade = $scheduler->get_gradebook_info($user->id);
         if ($grade) {
             $text .= get_string('outlinegrade', 'scheduler', $grade->str_long_grade);
@@ -213,15 +214,17 @@ function scheduler_user_outline($course, $user, $mod, $scheduler) {
  */
 function scheduler_user_complete($course, $user, $mod, $scheduler) {
 
-    global $PAGE;
+    global $PAGE, $USER;
 
     $scheduler = scheduler::load_by_coursemodule_id($mod->id);
     $output = $PAGE->get_renderer('mod_scheduler', null, RENDERER_TARGET_GENERAL);
+    // The report may be the student's own (report_outline): a grade the gradebook hides from them is not shown.
+    $showgrades = $scheduler->can_view_grade_of((int) $user->id, (int) $USER->id);
 
     $appointments = $scheduler->get_appointments_for_student($user->id);
 
     if (count($appointments) > 0) {
-        $table = new scheduler_slot_table($scheduler);
+        $table = new scheduler_slot_table($scheduler, $showgrades);
         $table->showattended = true;
         foreach ($appointments as $app) {
             $table->add_slot($app->get_slot(), $app, null, false);
@@ -232,7 +235,7 @@ function scheduler_user_complete($course, $user, $mod, $scheduler) {
         echo get_string('noappointments', 'scheduler');
     }
 
-    if ($scheduler->uses_grades()) {
+    if ($showgrades) {
         $grade = $scheduler->get_gradebook_info($user->id);
         if ($grade) {
             $info = new scheduler_totalgrade_info($scheduler, $grade);
@@ -566,9 +569,12 @@ function scheduler_get_file_areas($course, $cm, $context) {
 /**
  * Whether a user may read the note files of a slot.
  *
- * Staff of the activity read every slot note. A student reads the note of a slot they booked, or of one the
- * slot list shows them ({@see \mod_scheduler\model\scheduler::is_slot_visible_to_student()}): hidden slots,
- * slots past the guard time and, in group mode, slots of teachers outside the student's groups stay closed.
+ * Staff of the activity read the note of a slot they may see in the teacher view
+ * ({@see \mod_scheduler\permission\scheduler_permissions::teacher_can_see_slot()}: their own, or any slot in their
+ * group scope with canseeotherteachersbooking or manageallappointments). Anyone else, staff included, reads it as a
+ * student, with appoint: the note of a slot they booked, or of one the slot list shows them
+ * ({@see \mod_scheduler\model\scheduler::is_slot_visible_to_student()}): hidden slots, slots past the guard time
+ * and, in group mode, slots of teachers outside the student's groups stay closed.
  *
  * @param scheduler $scheduler
  * @param \mod_scheduler\model\slot $slot
@@ -584,7 +590,10 @@ function scheduler_can_see_slotnote(scheduler $scheduler, \mod_scheduler\model\s
         'mod/scheduler:canseeotherteachersbooking',
     ];
     if (\mod_scheduler\permission\permissions_manager::holds_any($staffcaps, $context, $userid)) {
-        return true;
+        $permissions = new \mod_scheduler\permission\scheduler_permissions($context, $userid);
+        if ($permissions->teacher_can_see_slot($slot)) {
+            return true;
+        }
     }
 
     return \mod_scheduler\permission\permissions_manager::holds('mod/scheduler:appoint', $context, $userid)
@@ -731,15 +740,16 @@ function scheduler_get_file_info($browser, $areas, $course, $cm, $context, $file
 /**
  * Whether a file of an area is always sent as an attachment.
  *
- * Files students upload ('studentfiles') are any type, so they are never rendered in the site's origin, whatever
- * the request asks; the other areas hold files of staff-authored editor fields and keep the requested mode.
+ * Every area a user without the XSS risk can write (the student uploads and the note editors) is never rendered
+ * in the site's origin, whatever the request asks; only 'bookinginstructions', which holders of RISK_XSS write,
+ * keeps the requested mode.
  *
  * @param string $filearea
  * @param bool $requested the forcedownload the request asked for
  * @return bool
  */
 function scheduler_pluginfile_forcedownload(string $filearea, bool $requested): bool {
-    return $filearea === 'studentfiles' || $requested;
+    return $filearea !== 'bookinginstructions' || $requested;
 }
 
 /**

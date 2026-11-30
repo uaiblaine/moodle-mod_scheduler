@@ -383,7 +383,7 @@ final class booking_lock_test extends \advanced_testcase {
      */
     private function act(\stdClass $user, string $action, array $params = []): void {
         $this->setUser($user);
-        $_POST = $params + ['sesskey' => sesskey()];
+        $_POST = $params + ['sesskey' => sesskey(), 'confirm' => 1];
         $scheduler = scheduler::load_by_id($this->schedulerid);
         $permissions = new \mod_scheduler\permission\scheduler_permissions($scheduler->get_context(), $user->id);
         $viewurl = new \moodle_url('/mod/scheduler/view.php', ['id' => $scheduler->cmid]);
@@ -496,6 +496,22 @@ final class booking_lock_test extends \advanced_testcase {
             1
         );
         $this->assertFalse($DB->record_exists('scheduler_slots', ['id' => $this->slotid]));
+    }
+
+    /**
+     * L3b: making a slot single-student reads the bookings and writes the exclusivity under the lock; with the lock
+     * refused nothing is written.
+     */
+    public function test_forbidgroup_action_takes_the_lock(): void {
+        global $DB;
+
+        $teacher = $this->teacher_side();
+        $DB->set_field('scheduler_slots', 'exclusivity', 0, ['id' => $this->slotid]);
+        $this->assert_door_takes_the_lock(
+            fn() => $this->act($teacher, 'forbidgroup', ['slotid' => $this->slotid]),
+            fn() => (int) $DB->get_field('scheduler_slots', 'exclusivity', ['id' => $this->slotid]),
+            0
+        );
     }
 
     /**
