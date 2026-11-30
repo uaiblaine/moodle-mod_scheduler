@@ -1,2 +1,2 @@
-# A student upload is served inline when the browser does not ask for a download.
-s~return \$filearea === 'studentfiles' \|\| \$requested;~return \$requested;~s;
+# The note areas, written by non-editing teachers without RISK_XSS, are served inline again.
+s~return \$filearea !== 'bookinginstructions' \|\| \$requested;~return \$filearea === 'studentfiles' || \$requested;~s;
