@@ -281,6 +281,28 @@ final class lifecycle_test extends \advanced_testcase {
     }
 
     /**
+     * An appointment deleted on its own, without saving its slot, takes the student's event and the student's name
+     * from the teacher's event; the other student's event stays.
+     */
+    public function test_appointment_deletion_alone_clears_the_students_calendar_entries(): void {
+        global $DB;
+
+        $scheduler = $this->create_scheduler();
+        $slot = $this->first_slot($scheduler);
+        $slot->save();
+        $studenttype = 'SSstu:' . $slot->id;
+        $teachertype = 'SSsup:' . $slot->id;
+
+        $slot->get_student_appointment($this->student1)->delete();
+
+        $this->assertFalse($DB->record_exists('event', ['eventtype' => $studenttype, 'userid' => $this->student1]));
+        $this->assertTrue($DB->record_exists('event', ['eventtype' => $studenttype, 'userid' => $this->student2]));
+        $teachername = $DB->get_field('event', 'name', ['eventtype' => $teachertype]);
+        $this->assertStringNotContainsString('Alpha One', $teachername);
+        $this->assertStringContainsString('Beta Two', $teachername);
+    }
+
+    /**
      * Book both students into the slot's generated course group, as the booking observer does.
      *
      * @param scheduler $scheduler
@@ -419,6 +441,51 @@ final class lifecycle_test extends \advanced_testcase {
         }
 
         $this->assertEquals(3, $scheduler->get_user_grade($this->student1));
+    }
+
+    /**
+     * Numeric grading with the "maximum" strategy keeps the highest grade, not the last one read.
+     */
+    public function test_numeric_grading_maximum(): void {
+        $scheduler = $this->create_scheduler(['grade' => 10, 'gradingstrategy' => SCHEDULER_MAX_GRADE], [
+            'slottimes' => [time() + DAYSECS, time() + 2 * DAYSECS, time() + 3 * DAYSECS],
+            'slotteachers' => [$this->teacherid, $this->teacherid, $this->teacherid],
+            'slotexclusivity' => [1, 1, 1],
+            'slotstudents' => [[$this->student1], [$this->student1], [$this->student1]],
+        ]);
+        $grades = [3, 8, 5];
+        foreach ($scheduler->get_appointments_for_student($this->student1) as $app) {
+            $app->grade = array_shift($grades);
+            $app->save();
+        }
+
+        $this->assertEquals(8, $scheduler->get_user_grade($this->student1));
+    }
+
+    /**
+     * A slot booked after the purge selected it as unused is kept with its booking; the other unused slot goes.
+     */
+    public function test_purge_keeps_a_slot_booked_since_the_selection(): void {
+        global $DB;
+        require_once(__DIR__ . '/fixtures/lifecycle_booking_purge_scheduler.php');
+
+        $past = time() - HOURSECS;
+        $scheduler = $this->create_scheduler([], [
+            'slottimes' => [$past, $past + MINSECS],
+            'slotteachers' => [$this->teacherid, $this->teacherid],
+            'slotexclusivity' => [3, 3],
+            'slotstudents' => [[], []],
+        ]);
+        $ids = array_map(fn($slot) => (int) $slot->id, array_values($scheduler->get_all_slots()));
+        sort($ids);
+        lifecycle_booking_purge_scheduler::$bookedslotid = $ids[0];
+        lifecycle_booking_purge_scheduler::$studentid = $this->student1;
+
+        lifecycle_booking_purge_scheduler::free_late_unused_slots();
+
+        $this->assertTrue($DB->record_exists('scheduler_slots', ['id' => $ids[0]]));
+        $this->assertTrue($DB->record_exists('scheduler_appointment', ['slotid' => $ids[0], 'studentid' => $this->student1]));
+        $this->assertFalse($DB->record_exists('scheduler_slots', ['id' => $ids[1]]));
     }
 
     /**

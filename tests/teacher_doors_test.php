@@ -280,6 +280,60 @@ final class teacher_doors_test extends \advanced_testcase {
     }
 
     /**
+     * Without manage, neither "add session" nor the slot form creates a slot for the non-editing teacher; the
+     * editing teacher's same requests create them.
+     */
+    public function test_adding_slots_needs_manage(): void {
+        global $DB;
+        $url = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'teacher']);
+        assign_capability('mod/scheduler:manage', CAP_PROHIBIT, $roleid, $this->scheduler->get_context()->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $this->setUser($this->teacher);
+        $this->assert_refused(
+            'nopermissions',
+            fn() => scheduler_action_doaddsession($this->scheduler, $this->session_data((int) $this->teacher->id, false), $url)
+        );
+        $this->assert_refused(
+            'nopermissions',
+            fn() => $this->slot_form()->save_slot(0, $this->slot_data((int) $this->teacher->id, (int) $this->student->id))
+        );
+        $this->assertSame(0, $DB->count_records('scheduler_slots', ['schedulerid' => $this->scheduler->id]));
+        $this->assertSame(0, $DB->count_records('scheduler_appointment'));
+
+        $this->setUser($this->editor);
+        $this->call_redirecting(
+            fn() => scheduler_action_doaddsession($this->scheduler, $this->session_data((int) $this->editor->id, false), $url)
+        );
+        $this->slot_form()->save_slot(0, $this->slot_data((int) $this->editor->id, (int) $this->student->id));
+        $this->assertSame(3, $this->count_slots($this->editor));
+    }
+
+    /**
+     * Without "force when overlap", "add session" keeps the user's own conflicting slot and adds none in its place;
+     * with it, the empty conflicting slot is replaced.
+     */
+    public function test_addsession_without_force_keeps_conflicting_slot(): void {
+        global $DB;
+        $url = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
+        $tenoclock = usergetmidnight(time() + DAYSECS) + 10 * HOURSECS;
+        $existing = $this->make_slot((int) $this->teacher->id, $tenoclock);
+
+        $this->setUser($this->teacher);
+        $this->call_redirecting(
+            fn() => scheduler_action_doaddsession($this->scheduler, $this->session_data((int) $this->teacher->id, false), $url)
+        );
+        $this->assertTrue($DB->record_exists('scheduler_slots', ['id' => $existing->id]));
+        $this->assertSame(2, $this->count_slots($this->teacher));
+
+        $this->call_redirecting(
+            fn() => scheduler_action_doaddsession($this->scheduler, $this->session_data((int) $this->teacher->id, true), $url)
+        );
+        $this->assertFalse($DB->record_exists('scheduler_slots', ['id' => $existing->id]));
+    }
+
+    /**
      * M3: "force when overlap" never deletes a slot the user may not edit.
      */
     public function test_addsession_force_deletes_only_editable(): void {
@@ -445,6 +499,34 @@ final class teacher_doors_test extends \advanced_testcase {
     }
 
     /**
+     * The slot form checks conflicts for the teacher the slot will be stored with: a teacher who may not schedule
+     * for others and posts another teacher's id is warned about their own conflicting slot, never told about the
+     * other teacher's.
+     */
+    public function test_slot_form_validation_checks_the_resolved_teacher(): void {
+        $start = time() + 3 * DAYSECS;
+        $this->make_slot((int) $this->teacher2->id, $start);
+        $data = [
+            'starttime' => $start,
+            'duration' => 15,
+            'exclusivityenable' => 1,
+            'exclusivity' => 1,
+            'teacherid' => $this->teacher2->id,
+            'meetingurl' => '',
+            'appointment_repeats' => 1,
+            'appointid' => [0],
+            'deletestudent' => [0],
+            'studentid' => [0],
+        ];
+
+        $this->setUser($this->teacher);
+        $this->assertArrayNotHasKey('starttime', $this->slot_form()->validation($data, []));
+
+        $this->make_slot((int) $this->teacher->id, $start);
+        $this->assertArrayHasKey('starttime', $this->slot_form()->validation($data, []));
+    }
+
+    /**
      * Low: the note files of a new slot are stored under the new slot's id.
      */
     public function test_save_slot_new_slot_note_files(): void {
@@ -470,15 +552,16 @@ final class teacher_doors_test extends \advanced_testcase {
     /**
      * Form data of the appointment form.
      *
+     * @param int $distribute the posted "distribute to the other appointments" value
      * @return \stdClass
      */
-    private static function appointment_data(): \stdClass {
+    private static function appointment_data(int $distribute = 1): \stdClass {
         return (object) [
             'attended' => 1,
             'grade' => 7,
             'appointmentnote_editor' => self::editor('new note'),
             'teachernote_editor' => self::editor('new confidential'),
-            'distribute' => 1,
+            'distribute' => $distribute,
         ];
     }
 
@@ -486,13 +569,14 @@ final class teacher_doors_test extends \advanced_testcase {
      * Save the appointment form as the current user.
      *
      * @param model\appointment $appointment
+     * @param int $distribute the posted "distribute to the other appointments" value
      */
-    private function save_appointment(model\appointment $appointment): void {
+    private function save_appointment(model\appointment $appointment, int $distribute = 1): void {
         global $USER;
         $permissions = new scheduler_permissions($this->scheduler->get_context(), $USER->id);
         $url = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
         $form = new \scheduler_editappointment_form($appointment, $url, $permissions, true);
-        $form->save_appointment_data(self::appointment_data(), $appointment);
+        $form->save_appointment_data(self::appointment_data($distribute), $appointment);
     }
 
     /**
@@ -510,17 +594,24 @@ final class teacher_doors_test extends \advanced_testcase {
      * M8: a viewer who may see another teacher's appointment but edit none of it writes nothing.
      */
     public function test_save_appointment_writes_only_editable_fields(): void {
+        global $DB;
         $this->allow('mod/scheduler:canseeotherteachersbooking', 'teacher');
         $students = [(int) $this->student->id, (int) $this->student2->id];
         $slot = $this->make_slot((int) $this->teacher2->id, time() + DAYSECS, $students);
         [$first, $second] = array_values($slot->get_appointments());
+        // Distinct stored grades: a distribution the user may not make would copy the first one's over the second.
+        $grades = [(int) $first->id => 3, (int) $second->id => 5];
+        foreach ($grades as $appid => $grade) {
+            $DB->set_field('scheduler_appointment', 'grade', $grade, ['id' => $appid]);
+        }
+        [, $first] = $this->scheduler->get_slot_appointment($first->id);
 
         $this->setUser($this->teacher);
         $this->save_appointment($first);
         foreach ([$first, $second] as $app) {
             $row = self::app((int) $app->id);
             $this->assertSame(0, (int) $row->attended);
-            $this->assertNotEquals(7, $row->grade);
+            $this->assertSame($grades[(int) $app->id], (int) $row->grade);
             $this->assertSame('note of ' . $row->studentid, $row->appointmentnote);
             $this->assertSame('confidential of ' . $row->studentid, $row->teachernote);
         }
@@ -549,5 +640,62 @@ final class teacher_doors_test extends \advanced_testcase {
         $this->assertSame('new note', $row->appointmentnote);
         $this->assertSame('new confidential', $row->teachernote);
         $this->assertSame(0, (int) $row->attended);
+    }
+
+    /**
+     * A posted "distribute" of 0 writes the edited appointment only; the other appointments of the slot keep their
+     * notes and grade.
+     */
+    public function test_save_appointment_distributes_only_when_asked(): void {
+        global $DB;
+        $students = [(int) $this->student->id, (int) $this->student2->id];
+        $slot = $this->make_slot((int) $this->editor->id, time() + DAYSECS, $students);
+        [$first, $second] = array_values($slot->get_appointments());
+        $DB->set_field('scheduler_appointment', 'grade', 5, ['id' => $second->id]);
+
+        $this->setUser($this->editor);
+        [, $first] = $this->scheduler->get_slot_appointment($first->id);
+        $this->save_appointment($first, 0);
+        $this->assertSame('new note', self::app((int) $first->id)->appointmentnote);
+        $row = self::app((int) $second->id);
+        $this->assertSame('note of ' . $row->studentid, $row->appointmentnote);
+        $this->assertSame('confidential of ' . $row->studentid, $row->teachernote);
+        $this->assertSame(5, (int) $row->grade);
+
+        [, $first] = $this->scheduler->get_slot_appointment($first->id);
+        $this->save_appointment($first, 1);
+        $row = self::app((int) $second->id);
+        $this->assertSame('new note', $row->appointmentnote);
+        $this->assertSame(7, (int) $row->grade);
+    }
+
+    /**
+     * The message form shows each recipient's name as text, and their email addresses only when it is told to,
+     * whatever the site setting says.
+     */
+    public function test_message_form_names_and_emails(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/mod/scheduler/message_form.php');
+        set_config('showemailplain', 1, 'mod_scheduler');
+        $recipient = $this->getDataGenerator()->create_user(['lastname' => 'Name', 'email' => 'bold.name@example.com']);
+        // Stored directly: the user API cleans markup out of a name, an external source may not.
+        $DB->set_field('user', 'firstname', '<b>Bold</b>', ['id' => $recipient->id]);
+        $recipient = $DB->get_record('user', ['id' => $recipient->id]);
+        $url = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
+        $this->setUser($this->teacher);
+
+        $html = (new \scheduler_message_form($url, $this->scheduler, [
+            'recipients' => [$recipient->id => $recipient],
+            'showemails' => false,
+        ]))->render();
+        $this->assertStringNotContainsString('<b>Bold</b>', $html);
+        $this->assertStringContainsString('&lt;b&gt;Bold&lt;/b&gt; Name', $html);
+        $this->assertStringNotContainsString('bold.name@example.com', $html);
+
+        $html = (new \scheduler_message_form($url, $this->scheduler, [
+            'recipients' => [$recipient->id => $recipient],
+            'showemails' => true,
+        ]))->render();
+        $this->assertStringContainsString('bold.name@example.com', $html);
     }
 }

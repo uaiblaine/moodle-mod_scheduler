@@ -210,6 +210,27 @@ final class teacher_overview_test extends \advanced_testcase {
     }
 
     /**
+     * Another teacher's rows of a second activity need canseeotherteachersbooking there: holding manage in that
+     * activity is not enough. Once the capability is allowed there, its rows are listed.
+     */
+    public function test_other_teachers_rows_need_the_capability_in_their_activity(): void {
+        $scheduler = $this->make_scheduler($this->course);
+        $second = $this->make_scheduler($this->course);
+        $here = $this->make_slot($scheduler, (int) $this->teacher2->id, [(int) $this->student->id]);
+        $there = $this->make_slot($second, (int) $this->teacher2->id, [(int) $this->student->id]);
+        $this->prohibit('mod/scheduler:canseeotherteachersbooking', 'editingteacher', $second->get_context());
+
+        $this->setUser($this->editor);
+        $rows = overview::get_rows($scheduler, 'course', (int) $this->teacher2->id, '', (int) $this->editor->id);
+        $this->assertSame([(int) $here->id], self::slot_ids($rows));
+
+        $this->prohibit('mod/scheduler:canseeotherteachersbooking', 'editingteacher', $second->get_context(), CAP_INHERIT);
+        $rows = overview::get_rows($scheduler, 'course', (int) $this->teacher2->id, '', (int) $this->editor->id);
+        $expected = self::slot_ids([(object) ['sid' => $here->id], (object) ['sid' => $there->id]]);
+        $this->assertSame($expected, self::slot_ids($rows));
+    }
+
+    /**
      * M9: the department is shown only where it is an identity field, and escaped.
      */
     public function test_department_follows_identity_fields(): void {

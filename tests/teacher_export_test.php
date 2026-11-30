@@ -210,4 +210,51 @@ final class teacher_export_test extends \advanced_testcase {
         $export->build($grouped, $columns, 'appointmentsgrouped', 0, 0, 0, true, false);
         $this->assertSame(3, $canvas->page()->mergers[1][0]);
     }
+
+    /**
+     * The single group column of a student in no group of the activity's grouping is empty, without a PHP warning;
+     * a student of a group in the grouping gets its name.
+     */
+    public function test_groups_single_field_outside_the_grouping(): void {
+        global $DB;
+        $gen = $this->getDataGenerator();
+        $outside = $gen->create_and_enrol($this->course, 'student');
+        $inside = $gen->create_and_enrol($this->course, 'student');
+        $other = $gen->create_group(['courseid' => $this->course->id]);
+        $ingroup = $gen->create_group(['courseid' => $this->course->id, 'name' => 'Grouped']);
+        $gen->create_group_member(['groupid' => $other->id, 'userid' => $outside->id]);
+        $gen->create_group_member(['groupid' => $ingroup->id, 'userid' => $inside->id]);
+        $grouping = $gen->create_grouping(['courseid' => $this->course->id]);
+        $gen->create_grouping_group(['groupingid' => $grouping->id, 'groupid' => $ingroup->id]);
+        $DB->set_field('course_modules', 'groupingid', $grouping->id, ['id' => $this->scheduler->cmid]);
+        rebuild_course_cache((int) $this->course->id, true);
+        $scheduler = scheduler::load_by_id((int) $this->scheduler->id);
+        $this->assertSame((int) $grouping->id, (int) $scheduler->get_cm()->groupingid);
+
+        $slot = new slot($scheduler);
+        $slot->teacherid = $this->teacher->id;
+        $slot->starttime = time() + DAYSECS;
+        $slot->duration = 15;
+        $slot->exclusivity = 0;
+        $slot->hideuntil = 0;
+        $slot->appointmentlocation = '';
+        $slot->visibility = $scheduler->visibility;
+        foreach ([$outside, $inside] as $user) {
+            $slot->create_appointment()->studentid = $user->id;
+        }
+        $slot->save();
+        $slot = $scheduler->get_slot($slot->id);
+        $field = new \scheduler_groups_single_field();
+
+        // A warning is the only sign of a missing default here: it fails this test, not only the run.
+        set_error_handler(function (int $errno, string $errstr): bool {
+            throw new \ErrorException($errstr, 0, $errno);
+        }, E_WARNING);
+        try {
+            $this->assertSame('', $field->get_value($slot, $slot->get_student_appointment($outside->id)));
+            $this->assertSame('Grouped', $field->get_value($slot, $slot->get_student_appointment($inside->id)));
+        } finally {
+            restore_error_handler();
+        }
+    }
 }

@@ -199,6 +199,56 @@ final class permission_lapsed_enrolment_test extends \advanced_testcase {
     }
 
     /**
+     * A system-level grant does not outlive a lapsed enrolment while the user has switched role in the course:
+     * the switched role decides there. Without the switch the same grant counts.
+     */
+    public function test_system_grant_does_not_survive_a_role_switch(): void {
+        global $DB;
+
+        $dg = $this->getDataGenerator();
+        $auditor = $dg->create_user();
+        $dg->enrol_user($auditor->id, $this->course->id, 'student');
+        $roleid = $dg->create_role();
+        assign_capability('mod/scheduler:appoint', CAP_ALLOW, $roleid, \context_system::instance()->id);
+        role_assign($roleid, $auditor->id, \context_system::instance()->id);
+        $this->lapse((int) $auditor->id, 'status', ENROL_USER_SUSPENDED);
+        $context = $this->scheduler->get_context();
+
+        $this->setUser($auditor);
+        $this->assertTrue(permissions_manager::holds('mod/scheduler:appoint', $context, (int) $auditor->id));
+
+        $studentrole = (int) $DB->get_field('role', 'id', ['shortname' => 'student'], MUST_EXIST);
+        role_switch($studentrole, \context_course::instance($this->course->id));
+        $this->assertTrue(has_capability('mod/scheduler:appoint', $context));
+        $this->assertFalse(permissions_manager::holds('mod/scheduler:appoint', $context, (int) $auditor->id));
+    }
+
+    /**
+     * A user who views the course without an enrolment (a role with moodle/course:view) keeps their powers when an
+     * enrolment of theirs in the course is suspended: that enrolment is not what admits them. A suspended student
+     * without that role holds nothing.
+     */
+    public function test_viewer_with_a_suspended_enrolment_still_holds(): void {
+        $dg = $this->getDataGenerator();
+        $coordinator = $dg->create_user();
+        $dg->enrol_user($coordinator->id, $this->course->id, 'student');
+        $roleid = $dg->create_role();
+        $category = \context_coursecat::instance((int) $this->course->category);
+        assign_capability('moodle/course:view', CAP_ALLOW, $roleid, \context_system::instance()->id);
+        assign_capability('mod/scheduler:manageallappointments', CAP_ALLOW, $roleid, \context_system::instance()->id);
+        role_assign($roleid, $coordinator->id, $category->id);
+        $this->lapse((int) $coordinator->id, 'status', ENROL_USER_SUSPENDED);
+        $this->lapse((int) $this->student->id, 'status', ENROL_USER_SUSPENDED);
+        $context = $this->scheduler->get_context();
+
+        $this->assertTrue(is_viewing(\context_course::instance($this->course->id), $coordinator->id));
+        $this->assertTrue(
+            permissions_manager::holds('mod/scheduler:manageallappointments', $context, (int) $coordinator->id)
+        );
+        $this->assertFalse(permissions_manager::holds('mod/scheduler:appoint', $context, (int) $this->student->id));
+    }
+
+    /**
      * A system-level grant is kept by a user whose own enrolment in the course lapsed.
      */
     public function test_system_grant_survives_a_lapsed_enrolment(): void {

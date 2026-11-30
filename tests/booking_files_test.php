@@ -226,6 +226,77 @@ final class booking_files_test extends \advanced_testcase {
     }
 
     /**
+     * Once the booking period has ended, a student who has not booked a slot no longer reads its note: they could
+     * not book it. The student who booked it still does.
+     */
+    public function test_slot_note_follows_the_booking_period(): void {
+        global $DB;
+
+        $schedulerid = (int) $DB->get_field('scheduler_slots', 'schedulerid', ['id' => $this->slotid]);
+        $DB->set_field('scheduler', 'bookingend', time() - HOURSECS, ['id' => $schedulerid]);
+
+        $this->assertNull($this->resolve_as($this->outsider, 'slotnote', $this->slotid));
+        $this->assertNotNull($this->resolve_as($this->student1, 'slotnote', $this->slotid));
+
+        $DB->set_field('scheduler', 'bookingend', 0, ['id' => $schedulerid]);
+        $this->assertNotNull($this->resolve_as($this->outsider, 'slotnote', $this->slotid));
+    }
+
+    /**
+     * The slot note rule asks the student capability itself: a user who holds no scheduler capability is refused
+     * a slot they could otherwise see, a student is not.
+     */
+    public function test_slot_note_rule_needs_the_student_capability(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/scheduler/lib.php');
+
+        $scheduler = \mod_scheduler\model\scheduler::load_by_coursemodule_id((int) $this->cm->id);
+        $slot = $scheduler->get_slot($this->slotid);
+        $nobody = (int) $this->getDataGenerator()->create_user()->id;
+        $this->getDataGenerator()->enrol_user($nobody, $this->course->id, 0);
+
+        $this->assertTrue($scheduler->is_slot_visible_to_student($slot, $nobody));
+        $this->assertFalse(scheduler_can_see_slotnote($scheduler, $slot, $nobody));
+        $this->assertTrue(scheduler_can_see_slotnote($scheduler, $slot, $this->outsider));
+    }
+
+    /**
+     * A student whose enrolment is suspended gets no area listing from the file browser, though the student role
+     * is still assigned; an active student gets it.
+     */
+    public function test_lapsed_student_gets_no_area_listing(): void {
+        global $DB;
+
+        $this->setUser($this->student2);
+        $this->assertNotNull(get_file_browser()->get_file_info($this->context, 'mod_scheduler', 'appointmentnote'));
+
+        $DB->set_field('user_enrolments', 'status', ENROL_USER_SUSPENDED, ['userid' => $this->student2]);
+        $this->assertTrue(has_capability('mod/scheduler:appoint', $this->context, $this->student2));
+        $this->setUser($this->student2);
+        $this->assertNull(get_file_browser()->get_file_info($this->context, 'mod_scheduler', 'appointmentnote'));
+    }
+
+    /**
+     * Appointment note files and student uploads are served only while the activity uses them.
+     */
+    public function test_appointment_files_follow_the_activity_settings(): void {
+        global $DB;
+
+        $schedulerid = (int) $DB->get_field('scheduler_slots', 'schedulerid', ['id' => $this->slotid]);
+        $this->assertNotNull($this->resolve_as($this->student1, 'appointmentnote', $this->app1));
+        $this->assertNotNull($this->resolve_as($this->student1, 'studentfiles', $this->app1));
+
+        // Teacher notes only: no appointment notes; no upload allowed.
+        $DB->update_record('scheduler', (object) ['id' => $schedulerid, 'usenotes' => 2, 'uploadmaxfiles' => 0]);
+
+        $this->assertNull($this->resolve_as($this->student1, 'appointmentnote', $this->app1));
+        $this->assertNull($this->resolve_as($this->student1, 'studentfiles', $this->app1));
+        $this->assertNull($this->resolve_as($this->teacher1, 'appointmentnote', $this->app1));
+        $this->assertNull($this->resolve_as($this->teacher1, 'studentfiles', $this->app1));
+        $this->assertNotNull($this->resolve_as($this->teacher1, 'teachernote', $this->app1));
+    }
+
+    /**
      * A user enrolled without a role who holds a role with only the given scheduler capability.
      *
      * @param string $capability

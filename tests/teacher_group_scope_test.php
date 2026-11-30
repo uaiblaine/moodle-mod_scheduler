@@ -330,4 +330,60 @@ final class teacher_group_scope_test extends \advanced_testcase {
         $this->make_slot($this->scheduler, $this->nogroup, [$this->studentb]);
         $this->assertSame([(int) $this->studentb->id], $rowsof($this->nogroup, $this->nogroup));
     }
+
+    /**
+     * Another teacher's rows of a second activity in separate groups are bounded by the viewer's groups there: teacher A
+     * sees the booking of student A, not that of student B; the editing teacher sees both.
+     */
+    public function test_overview_rows_of_another_activity_follow_its_groups(): void {
+        global $DB;
+
+        $instance = $this->getDataGenerator()->create_module(
+            'scheduler',
+            ['course' => $this->course->id],
+            ['groupmode' => SEPARATEGROUPS]
+        );
+        $second = scheduler::load_by_id($instance->id);
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'teacher']);
+        assign_capability('mod/scheduler:canseeotherteachersbooking', CAP_ALLOW, $roleid, $second->get_context()->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        $slot = $this->make_slot($second, $this->teacherb, [$this->studenta, $this->studentb]);
+
+        $rowsof = function (\stdClass $viewer) use ($slot): array {
+            $this->setUser($viewer);
+            $rows = overview::get_rows(
+                $this->scheduler,
+                'course',
+                (int) $this->teacherb->id,
+                '',
+                (int) $viewer->id,
+                $this->activegroup()
+            );
+            $rows = array_filter($rows, fn($row) => (int) $row->sid === (int) $slot->id);
+            $ids = array_map(fn($row) => (int) $row->studentid, array_values($rows));
+            sort($ids);
+            return $ids;
+        };
+
+        $this->assertSame([(int) $this->studenta->id], $rowsof($this->teachera));
+        $expected = [(int) $this->studenta->id, (int) $this->studentb->id];
+        sort($expected);
+        $this->assertSame($expected, $rowsof($this->editor));
+    }
+
+    /**
+     * An export of the user's group keeps, in a slot booked across groups, only the appointments of that group's
+     * students; the editing teacher's export of every group keeps both.
+     */
+    public function test_export_keeps_only_the_appointments_of_the_groups(): void {
+        $this->make_slot($this->scheduler, $this->teachera, [$this->studenta, $this->studentb]);
+
+        $this->setUser($this->teachera);
+        $this->assertSame([(int) $this->studenta->id, (int) $this->studenta->id], $this->exported_students());
+
+        $this->setUser($this->editor);
+        $expected = [(int) $this->studenta->id, (int) $this->studenta->id, (int) $this->studentb->id, (int) $this->studentb->id];
+        sort($expected);
+        $this->assertSame($expected, $this->exported_students());
+    }
 }

@@ -203,6 +203,68 @@ final class teacher_rules_test extends \advanced_testcase {
     }
 
     /**
+     * The capabilities the rules read themselves count only while the enrolment is active: an editing teacher whose
+     * enrolment is suspended keeps the role, but no longer schedules for another teacher.
+     */
+    public function test_lapsed_teacher_does_not_schedule_for_others(): void {
+        global $DB;
+
+        $this->assertSame((int) $this->teacher2->id, $this->rules_for($this->editor)->resolve_slot_teacher($this->teacher2->id));
+
+        $DB->set_field('user_enrolments', 'status', ENROL_USER_SUSPENDED, ['userid' => $this->editor->id]);
+        $context = $this->scheduler->get_context();
+        $this->assertTrue(has_capability('mod/scheduler:canscheduletootherteachers', $context, $this->editor->id));
+        $rules = $this->rules_for($this->editor);
+        $this->assertSame((int) $this->editor->id, $rules->resolve_slot_teacher($this->teacher2->id));
+    }
+
+    /**
+     * Only a user who may manage slots may add them: the non-editing teacher without manage is refused, with manage
+     * accepted.
+     */
+    public function test_require_can_add_slots(): void {
+        global $DB;
+
+        $this->rules_for($this->teacher)->require_can_add_slots();
+
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'teacher']);
+        assign_capability('mod/scheduler:manage', CAP_PROHIBIT, $roleid, $this->scheduler->get_context()->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $rules = $this->rules_for($this->teacher);
+        $this->assert_refused('nopermissions', fn() => $rules->require_can_add_slots());
+    }
+
+    /**
+     * Once the full list is loaded, a check of given ids still answers only those ids.
+     */
+    public function test_find_schedulable_students_after_the_list_answers_the_ids_asked(): void {
+        $rules = $this->rules_for($this->teacher);
+        $this->assertCount(2, $rules->get_schedulable_students());
+
+        $found = $rules->find_schedulable_students([$this->student2->id, $this->outsider->id]);
+        $this->assertSame([(int) $this->student2->id], array_keys($found));
+    }
+
+    /**
+     * In separate groups a teacher in no group lists no student to schedule; a teacher in a group lists that group's
+     * students, the editing teacher every student.
+     */
+    public function test_teacher_in_no_group_lists_no_student(): void {
+        $gen = $this->getDataGenerator();
+        $group = $gen->create_group(['courseid' => $this->course->id]);
+        $gen->create_group_member(['groupid' => $group->id, 'userid' => $this->teacher->id]);
+        $gen->create_group_member(['groupid' => $group->id, 'userid' => $this->student->id]);
+        $separate = $this->make_scheduler([], ['groupmode' => SEPARATEGROUPS]);
+
+        $this->assertSame([], $this->rules_for($this->teacher2, $separate)->get_schedulable_students());
+        $this->assertSame(
+            [(int) $this->student->id],
+            array_keys($this->rules_for($this->teacher, $separate)->get_schedulable_students())
+        );
+        $this->assertCount(2, $this->rules_for($this->editor, $separate)->get_schedulable_students());
+    }
+
+    /**
      * M3: "force when overlap" deletes only slots the user may edit, and the conflict list shows only the conflicts
      * the user may see.
      */

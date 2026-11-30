@@ -185,6 +185,46 @@ final class booking_rules_test extends \advanced_testcase {
     }
 
     /**
+     * In group mode a student who is in no group is offered no slot and books none; a student of group A books the
+     * slot of group A's teacher.
+     */
+    public function test_student_in_no_group_books_nothing_in_group_mode(): void {
+        $loner = (int) $this->getDataGenerator()->create_and_enrol($this->course, 'student')->id;
+        $scheduler = scheduler::load_by_id($this->schedulerid);
+
+        $this->assertSame([], $scheduler->get_slots_available_to_student($loner));
+        $this->assert_book_refused('nopermissions', $this->slotin, $loner);
+        $this->assertSame(0, $this->count_appointments($this->slotin));
+
+        $this->assertSame('', $this->book($this->slotin, $this->studentid));
+        $this->assertSame(1, $this->count_appointments($this->slotin));
+    }
+
+    /**
+     * A booking cannot be cancelled once its slot is inside the guard time; before it, the same cancellation
+     * removes the booking.
+     */
+    public function test_cancelling_inside_the_guard_time_is_refused(): void {
+        global $DB;
+
+        $this->assertSame('', $this->book($this->slotin, $this->studentid));
+        $DB->set_field('scheduler', 'guardtime', 2 * DAYSECS, ['id' => $this->schedulerid]);
+
+        try {
+            booking::cancel(scheduler::load_by_id($this->schedulerid), $this->slotin, $this->studentid, 0);
+            $this->fail('The booking was cancelled inside the guard time');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('nopermissions', $e->errorcode);
+        }
+        $this->assertSame(1, $this->count_appointments($this->slotin));
+
+        $DB->set_field('scheduler', 'guardtime', 0, ['id' => $this->schedulerid]);
+        $cancelled = booking::cancel(scheduler::load_by_id($this->schedulerid), $this->slotin, $this->studentid, 0);
+        $this->assertCount(1, $cancelled);
+        $this->assertSame(0, $this->count_appointments($this->slotin));
+    }
+
+    /**
      * A slot inside the guard time cannot be booked.
      */
     public function test_booking_inside_the_guard_time_is_refused(): void {

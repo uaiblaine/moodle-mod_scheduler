@@ -280,4 +280,29 @@ final class backup_restore_hardening_test extends \advanced_testcase {
 
         $this->assertFalse($DB->record_exists('groups', ['id' => $groupid]));
     }
+
+    /**
+     * Links to the activity in every note of an appointment are decoded when the course is restored with its users.
+     */
+    public function test_links_in_appointment_notes_are_decoded(): void {
+        global $CFG, $DB;
+
+        [$course, $rec, $slotid] = $this->make_scheduler_with_generated_group();
+        $link = "<a href=\"{$CFG->wwwroot}/mod/scheduler/view.php?id={$rec->cmid}\">here</a>";
+        $fields = ['appointmentnote', 'teachernote', 'studentnote'];
+        foreach ($fields as $field) {
+            $DB->set_field('scheduler_appointment', $field, $link, ['slotid' => $slotid]);
+        }
+        $target = $this->getDataGenerator()->create_course();
+
+        $this->backup_and_restore_into((int) $course->id, (int) $target->id);
+
+        $slot = $this->restored_slot((int) $target->id);
+        $newcmid = (int) $slot->get_scheduler()->get_cmid();
+        $restored = $DB->get_record('scheduler_appointment', ['slotid' => $slot->id], '*', MUST_EXIST);
+        foreach ($fields as $field) {
+            $this->assertStringNotContainsString('$@SCHEDULERVIEWBYID', $restored->$field, $field);
+            $this->assertStringContainsString('/mod/scheduler/view.php?id=' . $newcmid, $restored->$field, $field);
+        }
+    }
 }
