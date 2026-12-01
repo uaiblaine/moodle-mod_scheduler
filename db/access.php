@@ -81,6 +81,7 @@ $capabilities = [
     ],
 
     'mod/scheduler:canscheduletootherteachers' => [
+        'riskbitmask' => RISK_SPAM,
         'captype' => 'write',
         'contextlevel' => CONTEXT_MODULE,
         'archetypes' => [

@@ -28,6 +28,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
  */
 #[CoversClass(task\send_reminders::class)]
 #[CoversClass(\scheduler_messenger::class)]
+#[CoversClass(local\teacher\session_size::class)]
 final class audit_hardening_test extends \advanced_testcase {
     /** @var \stdClass course */
     private $course;
@@ -115,6 +116,103 @@ final class audit_hardening_test extends \advanced_testcase {
     }
 
     /**
+     * The role name reaches a mail as plain text and is escaped once, by the HTML body only.
+     */
+    public function test_staff_role_name_is_escaped_once_in_mail(): void {
+        global $DB;
+        $scheduler = $this->create_due_slot();
+        $DB->set_field('scheduler', 'staffrolename', 'Tutor & Mentor', ['id' => $scheduler->id]);
+        $scheduler = scheduler::load_by_id($scheduler->id);
+
+        $vars = \scheduler_messenger::get_scheduler_variables(
+            $scheduler,
+            null,
+            $this->teacher,
+            $this->student1,
+            $this->course,
+            $this->student1
+        );
+        $this->assertSame('Tutor & Mentor', $vars['STAFFROLE']);
+        $html = \scheduler_messenger::compile_mail_template('teachercancelled', 'html', $vars);
+        $this->assertStringContainsString('Tutor &amp; Mentor', $html);
+        $this->assertStringNotContainsString('&amp;amp;', $html);
+        $plain = \scheduler_messenger::compile_mail_template('teachercancelled', 'plain', $vars);
+        $this->assertStringContainsString('Tutor & Mentor', $plain);
+        $this->assertStringNotContainsString('&amp;', $plain);
+
+        // Control: pages that print the name into HTML still get the escaped spelling.
+        $this->assertSame('Tutor &amp; Mentor', $scheduler->get_teacher_name());
+    }
+
+    /**
+     * The slot form's save applies the form's rules itself: a link that is not http(s) is not stored, and an
+     * exclusivity of zero is refused.
+     */
+    public function test_slot_save_cleans_the_link_and_refuses_a_zero_exclusivity(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/mod/scheduler/slotforms.php');
+        $scheduler = $this->create_due_slot();
+        $slotid = (int) $DB->get_field('scheduler_slots', 'id', ['schedulerid' => $scheduler->id]);
+        $slot = $DB->get_record('scheduler_slots', ['id' => $slotid]);
+        $this->setUser($this->teacher);
+        $form = new \scheduler_editslot_form(
+            new \moodle_url('/mod/scheduler/view.php', ['id' => $scheduler->cmid]),
+            $scheduler,
+            $scheduler->get_cm(),
+            '',
+            ['slotid' => $slotid]
+        );
+        $editor = fn() => ['text' => '', 'format' => FORMAT_HTML, 'itemid' => file_get_unused_draft_itemid()];
+        $data = (object) [
+            'starttime' => $slot->starttime,
+            'duration' => $slot->duration,
+            'exclusivityenable' => 1,
+            'exclusivity' => 0,
+            'teacherid' => $slot->teacherid,
+            'appointmentlocation' => '',
+            'visibility' => $slot->visibility,
+            'meetingurl' => 'javascript:alert(1)',
+            'hideuntil' => 0,
+            'emaildate' => 0,
+            'notes_editor' => $editor(),
+            'bookinggroupid' => 0,
+            'appointment_repeats' => 0,
+        ];
+
+        try {
+            $form->save_slot($slotid, $data);
+            $this->fail('An exclusivity of zero was saved');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('exclusivitypositive', $e->errorcode);
+        }
+        $this->assertSame(2, (int) $DB->get_field('scheduler_slots', 'exclusivity', ['id' => $slotid]));
+
+        $data->exclusivity = 3;
+        $form->save_slot($slotid, $data);
+        $this->assertSame(3, (int) $DB->get_field('scheduler_slots', 'exclusivity', ['id' => $slotid]));
+        $this->assertSame('', $DB->get_field('scheduler_slots', 'meetingurl', ['id' => $slotid]));
+
+        // Control: an http(s) link is stored as posted.
+        $data->meetingurl = 'https://meet.example.com/room';
+        $form->save_slot($slotid, $data);
+        $this->assertSame('https://meet.example.com/room', $DB->get_field('scheduler_slots', 'meetingurl', ['id' => $slotid]));
+    }
+
+    /**
+     * A session with no weekday counts no slot, without walking the range.
+     */
+    public function test_session_with_no_weekday_counts_nothing(): void {
+        $data = (object) [
+            'rangestart' => time(), 'rangeend' => time() + 20 * YEARSECS,
+            'starthour' => 8, 'startminute' => 0, 'endhour' => 12, 'endminute' => 0,
+            'divide' => 1, 'duration' => 15, 'break' => 0,
+        ];
+        $this->assertSame(0, local\teacher\session_size::count_slots($data));
+        $data->monday = 1;
+        $this->assertSame(local\teacher\session_size::MAX_SLOTS + 1, local\teacher\session_size::count_slots($data));
+    }
+
+    /**
      * Each capability declares the risks of what it lets its holder do.
      */
     public function test_capabilities_declare_their_risks(): void {
@@ -128,7 +226,7 @@ final class audit_hardening_test extends \advanced_testcase {
             'mod/scheduler:attend' => RISK_PERSONAL,
             'mod/scheduler:manage' => RISK_PERSONAL | RISK_SPAM | RISK_DATALOSS,
             'mod/scheduler:manageallappointments' => RISK_PERSONAL | RISK_DATALOSS,
-            'mod/scheduler:canscheduletootherteachers' => 0,
+            'mod/scheduler:canscheduletootherteachers' => RISK_SPAM,
             'mod/scheduler:canseeotherteachersbooking' => RISK_PERSONAL,
             'mod/scheduler:seeoverviewoutsideactivity' => RISK_PERSONAL,
             'mod/scheduler:editallattended' => RISK_DATALOSS,

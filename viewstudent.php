@@ -147,7 +147,7 @@ if ($subpage == 'thisappointment') {
         $table->showteachernotes = true;
         $table->showeditlink = true;
 
-        foreach ($slot->get_appointments() as $otherappointment) {
+        foreach ($rules->visible_slot_appointments($slot) as $otherappointment) {
             $table->add_slot($otherappointment->get_slot(), $otherappointment, null, false);
         }
 
@@ -161,7 +161,7 @@ if ($subpage == 'thisappointment') {
             (int) $USER->id
         );
         $others = new scheduler_student_list($scheduler, $scheduler->uses_grades());
-        foreach ($slot->get_appointments() as $otherappointment) {
+        foreach ($rules->co_booked_appointments($slot) as $otherappointment) {
             $own = (int) $otherappointment->studentid === (int) $USER->id;
             if ($own) {
                 $showgrade = $showgrades;

@@ -190,7 +190,7 @@ class scheduler_messenger
 
         if ($scheduler) {
             $vars['MODULE']     = format_string($scheduler->name, true, ['escape' => false]);
-            $vars['STAFFROLE']  = $scheduler->get_teacher_name();
+            $vars['STAFFROLE']  = $scheduler->get_teacher_name(false);
             $vars['SCHEDULER_URL'] = $CFG->wwwroot . '/mod/scheduler/view.php?id=' . $scheduler->cmid;
         }
 

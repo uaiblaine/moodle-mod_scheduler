@@ -125,6 +125,9 @@ if ($scheduler->has_booking_ended()) {
     return;
 }
 
+// The co-booked students of a slot are listed only within the student's groups.
+$corules = \mod_scheduler\local\teacher\rules::for_current_user($scheduler);
+
 // Get past (attended) slots.
 
 $pastslots = $scheduler->get_attended_slots_for_student($USER->id);
@@ -142,7 +145,7 @@ if (count($pastslots) > 0) {
             && permissions_manager::holds('mod/scheduler:seeotherstudentsresults', $context, (int) $USER->id)
         ) {
             $others = new scheduler_student_list($scheduler, true);
-            foreach ($pastslot->get_appointments() as $otherapp) {
+            foreach ($corules->co_booked_appointments($pastslot) as $otherapp) {
                 $othermark = $scheduler->get_gradebook_info($otherapp->studentid);
                 $gradehidden = !is_null($othermark) && ($othermark->hidden <> 0);
                 $others->add_student($otherapp, $otherapp->studentid == $USER->id, false, !$gradehidden);
@@ -178,7 +181,7 @@ if (count($upcomingslots) > 0) {
         ) {
             $showothergrades = permissions_manager::holds('mod/scheduler:seeotherstudentsresults', $context, (int) $USER->id);
             $others = new scheduler_student_list($scheduler);
-            foreach ($slot->get_appointments() as $otherapp) {
+            foreach ($corules->co_booked_appointments($slot) as $otherapp) {
                 $gradehidden = !$scheduler->uses_grades() ||
                                (($scheduler->get_gradebook_info($otherapp->studentid)?->hidden ?? 0) <> 0) ||
                                (!$showothergrades && $otherapp->studentid <> $USER->id);
@@ -248,7 +251,7 @@ if (!$canseefull && $bookablecnt == 0) {
 
         if ($showothermembers && permissions_manager::holds('mod/scheduler:seeotherstudentsbooking', $context, (int) $USER->id)) {
             $others = new scheduler_student_list($scheduler, false);
-            foreach ($slot->get_appointments() as $otherapp) {
+            foreach ($corules->co_booked_appointments($slot) as $otherapp) {
                 $others->add_student($otherapp, $otherapp->studentid == $USER->id);
             }
 

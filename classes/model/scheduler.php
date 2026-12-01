@@ -269,12 +269,14 @@ class scheduler extends mvc_record_model
      * Retrieve the name for "teacher" in the context of this scheduler
      *
      * Returns the scheduler's staffrolename setting through format_string(), or the 'teacher'
-     * string of this plugin when that setting is empty.
+     * string of this plugin when that setting is empty. Escaped for HTML by default; a sink that escapes on its own
+     * (a mail template, a calendar event name, an export canvas) asks for the plain spelling.
      *
+     * @param bool $escape whether to escape the name for HTML, as format_string() does
      * @return string
      */
-    public function get_teacher_name() {
-        $name = format_string($this->data->staffrolename);
+    public function get_teacher_name(bool $escape = true) {
+        $name = format_string($this->data->staffrolename, true, ['context' => $this->get_context(), 'escape' => $escape]);
         if (empty($name)) {
             $name = get_string('teacher', 'scheduler');
         }
@@ -564,11 +566,12 @@ class scheduler extends mvc_record_model
      * Whether a viewer may be shown a student's grades in this scheduler: the appointment grades, the total grade and
      * the gradebook grade.
      *
-     * Never when the scheduler uses no grades. A student viewing their own grades is refused them while the gradebook
-     * hides them (the grade or its item, hidden or hidden until a date), unless they hold moodle/grade:viewhidden,
-     * read with the lapse-aware {@see \mod_scheduler\permission\permissions_manager::holds()}; no gradebook entry
-     * counts as visible. A viewer looking at another user's grades is answered true here and keeps the rules of the
-     * page that shows them (staff capabilities, seeotherstudentsresults).
+     * Never when the scheduler uses no grades. Any viewer, the student or another user (a teacher, a parent role on
+     * report/outline), is refused them while the gradebook hides them (the grade or its item, hidden or hidden until a
+     * date), unless the viewer holds moodle/grade:viewhidden, read with the lapse-aware
+     * {@see \mod_scheduler\permission\permissions_manager::holds()}; no gradebook entry counts as visible. This is
+     * the rule of core's own outline and complete reports ({@see assign_user_outline()}). Whether another user may see
+     * the student at all stays with the page that shows them (staff capabilities, seeotherstudentsresults).
      *
      * @param int $studentid the student whose grades would be shown
      * @param int $viewerid the user who would see them
@@ -577,9 +580,6 @@ class scheduler extends mvc_record_model
     public function can_view_grade_of(int $studentid, int $viewerid): bool {
         if (!$this->uses_grades()) {
             return false;
-        }
-        if ($studentid !== $viewerid) {
-            return true;
         }
         $info = $this->get_gradebook_info($studentid);
         if ($info === null || !$info->hidden) {

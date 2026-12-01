@@ -349,6 +349,28 @@ final class teacher_doors_test extends \advanced_testcase {
     }
 
     /**
+     * The add-session action stores a meeting link only when it is an http(s) address, as the form requires.
+     */
+    public function test_addsession_stores_only_a_clean_meeting_link(): void {
+        global $DB;
+        $url = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
+        $this->setUser($this->teacher);
+        $data = $this->session_data((int) $this->teacher->id, false);
+        $data->meetingurl = 'javascript:alert(1)';
+        $this->call_redirecting(fn() => scheduler_action_doaddsession($this->scheduler, $data, $url));
+        $links = $DB->get_fieldset('scheduler_slots', 'meetingurl', ['schedulerid' => $this->scheduler->id]);
+        $this->assertNotEmpty($links);
+        $this->assertSame([''], array_values(array_unique($links)));
+
+        // Control: an http(s) link is stored as posted.
+        $DB->delete_records('scheduler_slots', ['schedulerid' => $this->scheduler->id]);
+        $data->meetingurl = 'https://meet.example.com/room';
+        $this->call_redirecting(fn() => scheduler_action_doaddsession($this->scheduler, $data, $url));
+        $links = $DB->get_fieldset('scheduler_slots', 'meetingurl', ['schedulerid' => $this->scheduler->id]);
+        $this->assertSame(['https://meet.example.com/room'], array_values(array_unique($links)));
+    }
+
+    /**
      * M5a: the count mirrors what the action creates (two slots on each of the chosen weekdays).
      */
     public function test_addsession_count_matches_the_action(): void {

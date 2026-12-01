@@ -82,7 +82,7 @@ abstract class scheduler_slotform_base extends moodleform
     ) {
         $this->scheduler = $scheduler;
         $this->usergroups = $usergroups;
-        $this->noteoptions = ['trusttext' => true, 'maxfiles' => -1, 'maxbytes' => 0,
+        $this->noteoptions = ['trusttext' => false, 'maxfiles' => -1, 'maxbytes' => 0,
                                    'context' => $scheduler->get_context(), 'subdirs' => false, ];
 
         parent::__construct($action, $customdata);
@@ -127,7 +127,7 @@ abstract class scheduler_slotform_base extends moodleform
         $context = $this->scheduler->get_context();
         $canschedule = permissions_manager::holds('mod/scheduler:canscheduletootherteachers', $context, (int) $USER->id);
         if ($canschedule) {
-            $teachername = s($this->scheduler->get_teacher_name());
+            $teachername = $this->scheduler->get_teacher_name();
             // The list the save accepts ({@see rules::resolve_slot_teacher()}).
             $teachers = rules::for_current_user($this->scheduler)->get_assignable_teachers();
             $teachersmenu = [];
@@ -326,9 +326,10 @@ class scheduler_editslot_form extends scheduler_slotform_base
         $repeatarray[] = $mform->createElement('header', 'appointhead', get_string('appointmentno', 'scheduler', '{no}'));
 
         // Choose student.
+        $label = new \mod_scheduler\local\teacher\student_label((int) $this->scheduler->id, (int) $this->slotid);
         $options = [
                 'ajax' => 'mod_scheduler/studentid',
-                'valuehtmlcallback' => 'scheduler_student_autocomplete_callback',
+                'valuehtmlcallback' => $label,
                 'scheduler' => $this->scheduler->id,
         ];
         $grouparray[] = $mform->createElement('autocomplete', 'studentid', '', [], $options);
@@ -520,6 +521,25 @@ class scheduler_editslot_form extends scheduler_slotform_base
     }
 
     /**
+     * The draft item id a repeated note editor posted, or 0 when the form was not submitted.
+     *
+     * The repeated editors post `<element>[<i>][itemid]`, which file_get_submitted_draft_itemid() cannot read (it
+     * reads one level, under the note's name). The value comes from the form's own submission, which moodleform
+     * accepts only with the session key.
+     *
+     * @param string $element 'appointmentnote_editor' or 'teachernote_editor'
+     * @param int $i the repeat index
+     * @return int
+     */
+    protected function submitted_note_draftid(string $element, int $i): int {
+        $posted = $this->_form->getSubmitValue($element);
+        if (!is_array($posted) || !isset($posted[$i]['itemid']) || is_array($posted[$i]['itemid'])) {
+            return 0;
+        }
+        return (int) clean_param($posted[$i]['itemid'], PARAM_INT);
+    }
+
+    /**
      * Fill the form data from an existing slot
      *
      * @param slot $slot
@@ -564,33 +584,38 @@ class scheduler_editslot_form extends scheduler_slotform_base
 
             $data->attended[$i] = $appointment->attended;
 
-            $draftid = file_get_submitted_draft_itemid('appointmentnote');
-            $currenttext = file_prepare_draft_area(
-                $draftid,
-                $context->id,
-                'mod_scheduler',
-                'appointmentnote',
-                $appointment->id,
-                $this->noteoptions,
-                $appointment->appointmentnote
-            );
-            $data->appointmentnote_editor[$i] = ['text' => $currenttext,
-                    'format' => $appointment->appointmentnoteformat,
-                    'itemid' => $draftid, ];
+            // Each note's files are copied into a draft area only when definition() adds its editor.
+            if ($this->scheduler->uses_appointmentnotes()) {
+                $draftid = $this->submitted_note_draftid('appointmentnote_editor', $i);
+                $currenttext = file_prepare_draft_area(
+                    $draftid,
+                    $context->id,
+                    'mod_scheduler',
+                    'appointmentnote',
+                    $appointment->id,
+                    $this->noteoptions,
+                    $appointment->appointmentnote
+                );
+                $data->appointmentnote_editor[$i] = ['text' => $currenttext,
+                        'format' => $appointment->appointmentnoteformat,
+                        'itemid' => $draftid, ];
+            }
 
-            $draftid = file_get_submitted_draft_itemid('teachernote');
-            $currenttext = file_prepare_draft_area(
-                $draftid,
-                $context->id,
-                'mod_scheduler',
-                'teachernote',
-                $appointment->id,
-                $this->noteoptions,
-                $appointment->teachernote
-            );
-            $data->teachernote_editor[$i] = ['text' => $currenttext,
-                    'format' => $appointment->teachernoteformat,
-                    'itemid' => $draftid, ];
+            if ($this->scheduler->uses_teachernotes()) {
+                $draftid = $this->submitted_note_draftid('teachernote_editor', $i);
+                $currenttext = file_prepare_draft_area(
+                    $draftid,
+                    $context->id,
+                    'mod_scheduler',
+                    'teachernote',
+                    $appointment->id,
+                    $this->noteoptions,
+                    $appointment->teachernote
+                );
+                $data->teachernote_editor[$i] = ['text' => $currenttext,
+                        'format' => $appointment->teachernoteformat,
+                        'itemid' => $draftid, ];
+            }
 
             $data->grade[$i] = $appointment->grade;
             $i++;
@@ -661,11 +686,15 @@ class scheduler_editslot_form extends scheduler_slotform_base
         // Set data fields from input form.
         $slot->starttime = $data->starttime;
         $slot->duration = $data->duration;
+        // The form's rules again, for a caller that does not come through validation().
+        if (!empty($data->exclusivityenable) && ($data->exclusivity ?? 0) <= 0) {
+            throw new moodle_exception('exclusivitypositive', 'scheduler');
+        }
         $slot->exclusivity = $data->exclusivityenable ? $data->exclusivity : 0;
         $slot->teacherid = $teacherid;
         $slot->appointmentlocation = $data->appointmentlocation;
         $slot->visibility = $data->visibility;
-        $slot->meetingurl = $data->meetingurl;
+        $slot->meetingurl = \mod_scheduler\local\meeting_url::clean((string) ($data->meetingurl ?? ''));
         $slot->hideuntil = $data->hideuntil;
         $slot->emaildate = $data->emaildate;
         $slot->timemodified = time();

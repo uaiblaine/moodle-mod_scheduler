@@ -547,24 +547,60 @@ class rules {
     }
 
     /**
-     * Whether the user may read the confidential teacher note of an appointment.
+     * The appointments of a slot the user may see, in the slot's order: the teacher-side lists of a slot's students
+     * (the slot list of teacherview.php, the other-students tab of viewstudent.php).
+     *
+     * @param slot $slot
+     * @return appointment[] numerically indexed from 0
+     */
+    public function visible_slot_appointments(slot $slot): array {
+        return array_values(array_filter($slot->get_appointments(), function (appointment $app) {
+            return $this->permissions->can_see_appointment($app);
+        }));
+    }
+
+    /**
+     * The bookings of a slot the user may see on a student screen, in the slot's order: their own and those of
+     * students in their groups ({@see scheduler_permissions::student_visible()}).
+     *
+     * @param slot $slot
+     * @return appointment[] numerically indexed from 0
+     */
+    public function co_booked_appointments(slot $slot): array {
+        return array_values(array_filter($slot->get_appointments(), function (appointment $app) {
+            return $this->permissions->student_visible((int) $app->studentid);
+        }));
+    }
+
+    /**
+     * Whether the user may read the confidential teacher note of an appointment: a teacher who may see its slot, on
+     * an appointment in their scope ({@see scheduler_permissions::appointment_in_scope()}).
      *
      * @param appointment $app
      * @return bool
      */
     public function can_see_teacher_note(appointment $app): bool {
+        if (!$this->permissions->appointment_in_scope($app)) {
+            return false;
+        }
         return $this->permissions->teacher_can_see_slot($app->get_slot());
     }
 
     /**
      * Whether the user may see the other students booked into the slot of an appointment they may see: as a teacher
      * who may see the slot, or under the rule of the student screen (seeotherstudentsbooking, and the slot shows its
-     * students to everyone or to those booked into it).
+     * students to everyone or to those booked into it). Never on another student's appointment out of the user's
+     * scope ({@see scheduler_permissions::appointment_in_scope()}).
      *
      * @param appointment $app
      * @return bool
      */
     public function can_see_other_students(appointment $app): bool {
+        // The student's own booking is theirs to see whoever its teacher is; the list then holds only the students
+        // they may see ({@see co_booked_appointments()}).
+        if ((int) $app->studentid !== $this->userid && !$this->permissions->appointment_in_scope($app)) {
+            return false;
+        }
         $slot = $app->get_slot();
         if ($this->permissions->teacher_can_see_slot($slot)) {
             return true;
@@ -578,7 +614,9 @@ class rules {
 
     /**
      * Copy the grade and notes of one appointment to the other appointments of its slot, each field only where the
-     * user may edit it on both appointments.
+     * user may edit it on both appointments. An appointment out of the user's scope
+     * ({@see scheduler_permissions::appointment_in_scope()}) is not written at all: its save would put back the values
+     * loaded with the slot over a change made since.
      *
      * @param appointment $template the appointment just saved
      */
@@ -587,6 +625,9 @@ class rules {
         $scheduler = $slot->get_scheduler();
         foreach ($slot->get_appointments() as $appointment) {
             if ((int) $appointment->id === (int) $template->id) {
+                continue;
+            }
+            if (!$this->permissions->appointment_in_scope($appointment)) {
                 continue;
             }
 

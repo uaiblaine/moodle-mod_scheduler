@@ -84,26 +84,6 @@ function scheduler_add_instance($data, $mform = null) {
 }
 
 /**
- * Render a selected student's label in the slot form's student autocomplete ('valuehtmlcallback').
- *
- * @param int $value user id
- * @return string
- * @throws \core\exception\moodle_exception
- * @throws dml_exception
- */
-function scheduler_student_autocomplete_callback($value) {
-    global $OUTPUT;
-
-    $fields = 'id ' .  \core_user\fields::for_name()->get_sql()->selects;
-    $user = \core_user::get_user($value, $fields);
-    $useroptiondata = [
-        'fullname' => fullname($user),
-    ];
-
-    return $OUTPUT->render_from_template('mod_scheduler/studentid', $useroptiondata);
-}
-
-/**
  * Given an object containing all the necessary data,
  * (defined by the form in mod_form.php) this function
  * will update an existing instance with new data.
@@ -654,6 +634,10 @@ function scheduler_can_read_file(scheduler $scheduler, string $filearea, int $it
                 }
 
                 [$slot, $app] = $scheduler->get_slot_appointment($itemid);
+                // The slot's teacher may share one group with the reader and hold students of another.
+                if ($app && !$permissions->appointment_in_scope($app)) {
+                    return false;
+                }
                 return $app && $permissions->teacher_can_see_slot($slot);
             default:
                 return false;

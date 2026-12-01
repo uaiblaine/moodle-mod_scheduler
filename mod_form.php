@@ -187,7 +187,7 @@ class mod_scheduler_mod_form extends moodleform_mod
         $mform->addElement('selectyesno', 'usebookingform', get_string('usebookingform', 'scheduler'));
         $mform->addHelpButton('usebookingform', 'usebookingform', 'scheduler');
 
-        $this->editoroptions = ['trusttext' => true, 'maxfiles' => -1, 'maxbytes' => 0,
+        $this->editoroptions = ['trusttext' => false, 'maxfiles' => -1, 'maxbytes' => 0,
                                      'context' => $this->context, 'collapsed' => true, ];
         $mform->addElement(
             'editor',

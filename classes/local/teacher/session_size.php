@@ -75,6 +75,9 @@ class session_size {
             5 => !empty($data->friday),
             6 => !empty($data->saturday),
         ];
+        if (!in_array(true, $weekdays, true)) {
+            return 0;
+        }
         $startfrom = $rangestart + ($starthour * 60 + $startminute) * 60;
 
         $count = 0;

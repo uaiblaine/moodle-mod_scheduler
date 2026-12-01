@@ -66,7 +66,7 @@ function scheduler_action_doaddsession($scheduler, $formdata, moodle_url $return
     $slot->teacherid = $data->teacherid;
     $slot->appointmentlocation = $data->appointmentlocation;
     $slot->visibility = $data->visibility;
-    $slot->meetingurl = $data->meetingurl;
+    $slot->meetingurl = \mod_scheduler\local\meeting_url::clean((string) ($data->meetingurl ?? ''));
     $slot->exclusivity = $data->exclusivityenable ? $data->exclusivity : 0;
     if ($data->divide) {
         $slot->duration = $data->duration;
@@ -77,7 +77,7 @@ function scheduler_action_doaddsession($scheduler, $formdata, moodle_url $return
     $editor = $data->notes_editor;
     $context = $scheduler->get_context();
     $noteoptions = [
-        'trusttext' => true,
+        'trusttext' => false,
         'maxfiles' => -1,
         'maxbytes' => 0,
         'context' => $context,
@@ -512,7 +512,12 @@ function scheduler_teacher_action(
             // Under the booking lock, with the slot and its appointments read inside it.
             booking::with_lock($scheduler, function () use ($scheduler, $permissions, $slotid, $seen) {
                 $slot = $scheduler->get_slot($slotid);
+                $permissions->ensure($permissions->slot_in_scope($slot));
                 foreach ($slot->get_appointments() as $app) {
+                    // The list showed only the bookings in scope: another group's student keeps the stored flag.
+                    if (!$permissions->appointment_in_scope($app)) {
+                        continue;
+                    }
                     $permissions->ensure($permissions->can_edit_attended($app));
                     $app->attended = (in_array($app->id, $seen)) ? 1 : 0;
                     $app->timemodified = time();
@@ -605,6 +610,8 @@ function scheduler_teacher_action(
             $permissions->ensure($permissions->can_edit_all_slots());
             // Only the slots the user's list shows: in separate groups, those of teachers in the user's groups.
             $slots = array_filter($scheduler->get_all_slots(), fn($slot) => $permissions->slot_in_scope($slot));
+            // Nor a slot holding a booking of a student out of those groups, which the user may not edit.
+            $slots = array_filter($slots, fn($slot) => $permissions->all_appointments_in_scope($slot));
             scheduler_action_delete_slots($slots, $action, $viewurl);
             break;
         /************************************ Deleting unused slots *************************************************/
