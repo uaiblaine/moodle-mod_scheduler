@@ -455,7 +455,7 @@ class scheduler_teachername_field extends scheduler_export_field
      * @return string the header for this field
      */
     public function get_header(scheduler $scheduler) {
-        return $scheduler->get_teacher_name();
+        return $scheduler->get_teacher_name(false);
     }
 
     /**
@@ -2202,7 +2202,13 @@ class scheduler_export
     protected $canvas;
 
     /**
-     * @var array|null ids of the students whose appointments are exported; null exports every appointment
+     * @var int[]|null ids of the groups whose students' appointments are exported; null exports every appointment
+     */
+    protected $groupfilter = null;
+
+    /**
+     * @var int[]|null ids of the students of the page being built whose appointments are exported, from
+     *      {@see $groupfilter}; null exports every appointment
      */
     protected $studfilter = null;
 
@@ -2240,12 +2246,7 @@ class scheduler_export
         $pageperteacher
     ) {
         $groupids = is_array($groupid) ? array_map('intval', $groupid) : ($groupid ? [(int) $groupid] : null);
-        if ($groupids !== null) {
-            $this->studfilter = [];
-            foreach ($groupids as $gid) {
-                $this->studfilter = array_merge($this->studfilter, array_keys(groups_get_members($gid, 'u.id')));
-            }
-        }
+        $this->groupfilter = $groupids;
 
         $this->canvas->set_title(format_string($scheduler->name, true, ['escape' => false]));
         if ($userid) {
@@ -2325,6 +2326,19 @@ class scheduler_export
         }
 
         $row++;
+
+        // The students of the page who are members of the chosen groups, by the membership rule of the appointment
+        // scope (scheduler_permissions::appointment_in_scope()), read once for the page.
+        $this->studfilter = null;
+        if ($this->groupfilter !== null) {
+            $studentids = [];
+            foreach ($slots as $slot) {
+                foreach ($slot->get_appointments() as $app) {
+                    $studentids[] = (int) $app->studentid;
+                }
+            }
+            $this->studfilter = \mod_scheduler\local\teacher\rules::filter_users_in_groups($studentids, $this->groupfilter);
+        }
 
         // Output the data rows.
         foreach ($slots as $slot) {

@@ -155,8 +155,7 @@ final class hidden_grade_test extends \advanced_testcase {
     }
 
     /**
-     * The predicate: no grades without grading; the student's own grade only while visible to them; another viewer
-     * keeps the page's rules.
+     * The predicate: no grades without grading; a hidden grade only to a viewer holding moodle/grade:viewhidden.
      */
     public function test_can_view_grade_of(): void {
         $studentid = (int) $this->student->id;
@@ -172,6 +171,23 @@ final class hidden_grade_test extends \advanced_testcase {
 
         $this->scheduler->scale = 0;
         $this->assertFalse($this->scheduler->can_view_grade_of($studentid, (int) $this->teacher->id));
+    }
+
+    /**
+     * Another viewer without moodle/grade:viewhidden (here a student of the course; on report/outline a parent role) is
+     * refused a hidden grade, as core's outline reports refuse it; a teacher holding the capability keeps it.
+     */
+    public function test_a_third_party_without_viewhidden_is_refused_a_hidden_grade(): void {
+        $other = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $studentid = (int) $this->student->id;
+        $this->assertFalse(has_capability('moodle/grade:viewhidden', $this->scheduler->get_context(), $other));
+
+        // Control: the grade is shown to the other viewer while the gradebook shows it.
+        $this->assertTrue($this->scheduler->can_view_grade_of($studentid, (int) $other->id));
+
+        $this->set_item_hidden(true);
+        $this->assertFalse($this->scheduler->can_view_grade_of($studentid, (int) $other->id));
+        $this->assertTrue($this->scheduler->can_view_grade_of($studentid, (int) $this->teacher->id));
     }
 
     /**

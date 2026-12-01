@@ -406,7 +406,7 @@ class slot extends mvc_child_record_model
         // Update student events.
 
         $studentevent = clone($baseevent);
-        $studenteventname = get_string('meetingwith', 'scheduler') . ' ' . $scheduler->get_teacher_name() . ', ' .
+        $studenteventname = get_string('meetingwith', 'scheduler') . ' ' . $scheduler->get_teacher_name(false) . ', ' .
             fullname($teacher);
         $studentevent->name = shorten_text($studenteventname, 200);
 

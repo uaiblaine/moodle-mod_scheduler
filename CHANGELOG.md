@@ -5,6 +5,24 @@ notes are in `CHANGES.md`.
 
 ## Unreleased
 
+- Version 2026113003. Second round of the external security audit, each fix with refusal tests:
+  - In separate groups, a teacher who belongs to several groups may hold students of each in one
+    slot: a user without "Access all groups" who shares one group with that teacher no longer
+    sees or changes the bookings of students outside their own groups (slot list, appointment
+    page and its other-students tab, files, attended, grade, notes, "distribute"), and may no
+    longer edit, revoke or delete such a slot. The export uses the same membership rule. On the
+    student screens, the other students of a slot are listed only within the student's own groups.
+  - The appointment page copies note files into a draft area only for a user who may edit the
+    notes, and the slot form keeps the draft area each note editor posted.
+  - The student picker of the slot form names only students the teacher may schedule, or the
+    students already booked in the slot; a forged user id no longer shows the name of any account.
+  - A grade hidden in the gradebook is shown to another viewer (a teacher, a parent role on the
+    outline report) only when they hold "View hidden grades", as in core's own reports.
+  - The attendance form posts its session key in the form body, not in its address.
+  - The slot and session saves store only an http(s) meeting link and refuse an exclusivity of
+    zero themselves; note editors no longer ask for trusted text; "Schedule to other teachers"
+    declares a spam risk; the role name of the teacher is no longer escaped twice in mail,
+    calendar events and exports.
 - Version 2026113002. Fixes from an external security audit, each with refusal tests:
   - Files in the slot note, appointment note and confidential note areas are always served as
     downloads: those areas are written by non-editing teachers, whose capabilities carry no

@@ -554,8 +554,9 @@ if ($slots) {
         $studlist->linkappointment = true;
         $studlist->checkboxname = 'seen[]';
         $studlist->buttontext = get_string('saveseen', 'scheduler');
-        $studlist->actionurl = new moodle_url($actionurl, ['what' => 'saveseen', 'slotid' => $slot->id]);
-        foreach ($slot->get_appointments() as $app) {
+        $studlist->actionurl = new moodle_url($viewurl, ['what' => 'saveseen', 'slotid' => $slot->id]);
+        // A slot in the viewer's scope may hold bookings of students of its teacher's other groups.
+        foreach ($rules->visible_slot_appointments($slot) as $app) {
             $studlist->add_student(
                 $app,
                 false,

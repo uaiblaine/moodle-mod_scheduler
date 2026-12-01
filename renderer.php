@@ -643,8 +643,10 @@ class mod_scheduler_renderer extends plugin_renderer_base
         if (count($studentlist->students) > 0) {
             $editable = $studentlist->actionurl && $studentlist->editable;
             if ($editable) {
+                // The session key travels in the posted body, not in the form's address.
                 $o .= html_writer::start_tag('form', ['action' => $studentlist->actionurl,
                                 'method' => 'post', 'class' => 'studentselectform', ]);
+                $o .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'sesskey', 'value' => sesskey()]);
             }
 
             foreach ($studentlist->students as $student) {
@@ -731,7 +733,7 @@ class mod_scheduler_renderer extends plugin_renderer_base
         $table->attributes['class'] = 'table generaltable table-reboot table-hover table-striped';
         $table->head  = [ get_string('date', 'scheduler'), get_string('start', 'scheduler'),
                         get_string('end', 'scheduler'), get_string('location', 'scheduler'),
-                        get_string('comments', 'scheduler'), s($booker->scheduler->get_teacher_name()),
+                        get_string('comments', 'scheduler'), $booker->scheduler->get_teacher_name(),
                         get_string('groupsession', 'scheduler'), '', ];
         $table->align = ['left', 'left', 'left', 'left', 'left', 'left', 'left', 'left'];
         $table->id = 'slotbookertable';
@@ -894,7 +896,7 @@ class mod_scheduler_renderer extends plugin_renderer_base
                         get_string('end', 'scheduler'), get_string('location', 'scheduler'), get_string('students', 'scheduler'), ];
         $table->align = ['center', 'left', 'left', 'left', 'left', 'left'];
         if ($slotman->showteacher) {
-            $table->head[] = s($slotman->scheduler->get_teacher_name());
+            $table->head[] = $slotman->scheduler->get_teacher_name();
             $table->align[] = 'left';
         }
 

@@ -122,7 +122,7 @@ switch ($subpage) {
             $table = new html_table();
             $table->attributes['class'] = 'table generaltable table-reboot table-hover table-striped';
             $table->width = '70%';
-            $table->head = [s($scheduler->get_teacher_name()), get_string('cumulatedduration', 'scheduler')];
+            $table->head = [$scheduler->get_teacher_name(), get_string('cumulatedduration', 'scheduler')];
             $table->align = ['LEFT', 'CENTER'];
             foreach ($statrecords as $arecord) {
                 $ateacher = $DB->get_record('user', ['id' => $arecord->teacherid]);

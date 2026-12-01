@@ -69,7 +69,9 @@ final class view_urls_test extends \advanced_testcase {
             'bookingrouping' => 0,
         ], ['groupmode' => SEPARATEGROUPS]);
         $this->scheduler = scheduler::load_by_id($instance->id);
-        for ($i = 0; $i < 26; $i++) {
+        $booker = $gen->create_and_enrol($this->course, 'student');
+        $gen->create_group_member(['groupid' => $this->group->id, 'userid' => $booker->id]);
+        for ($i = 0; $i < 27; $i++) {
             $slot = new slot($this->scheduler);
             $slot->teacherid = $this->teacher->id;
             $slot->starttime = time() + DAYSECS + $i * 3600;
@@ -78,6 +80,10 @@ final class view_urls_test extends \advanced_testcase {
             $slot->hideuntil = 0;
             $slot->appointmentlocation = '';
             $slot->visibility = $this->scheduler->visibility;
+            if ($i === 0) {
+                // One booking of another student, so that the teacher's list shows the attendance form.
+                $slot->create_appointment()->studentid = $booker->id;
+            }
             $slot->save();
         }
     }
@@ -167,6 +173,11 @@ final class view_urls_test extends \advanced_testcase {
         }
         // Control: a link that performs an action at once still carries the key.
         $this->assertMatchesRegularExpression('/href="[^"]*what=(?:allowgroup|forbidgroup)[^"]*sesskey=/', $html);
+        // The attendance form posts its key in a hidden field, not in its address.
+        $pattern = '~<form action="([^"]*what=saveseen[^"]*)"[^>]*class="studentselectform">(.*?)</form>~s';
+        $this->assertSame(1, preg_match($pattern, $html, $form));
+        $this->assertStringNotContainsString('sesskey', $form[1]);
+        $this->assertStringContainsString('name="sesskey" value="' . sesskey() . '"', $form[2]);
     }
 
     /**

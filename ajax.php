@@ -55,6 +55,10 @@ switch ($action) {
         \mod_scheduler\local\booking::with_lock($scheduler, function () use ($scheduler, $permissions, $appid, $newseen) {
             // The slot is loaded with this scheduler's id (MUST_EXIST), so an appointment of another activity is refused.
             [$slot, $app] = $scheduler->get_slot_appointment($appid);
+            // An appointment out of the user's scope, which no list shows them, is answered as an unknown id.
+            if (!$permissions->appointment_in_scope($app)) {
+                throw new dml_missing_record_exception('scheduler_slots');
+            }
             $permissions->ensure($permissions->can_edit_attended($app));
 
             $app->attended = $newseen;

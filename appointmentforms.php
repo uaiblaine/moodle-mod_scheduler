@@ -75,7 +75,7 @@ class scheduler_editappointment_form extends moodleform
         $this->appointment = $appointment;
         $this->distribute = $distribute;
         $this->permissions = $permissions;
-        $this->noteoptions = ['trusttext' => true, 'maxfiles' => -1, 'maxbytes' => 0,
+        $this->noteoptions = ['trusttext' => false, 'maxfiles' => -1, 'maxbytes' => 0,
                                    'context' => $permissions->get_context(),
                                    'subdirs' => false, 'collapsed' => true, ];
         parent::__construct($action, null);
@@ -184,32 +184,41 @@ class scheduler_editappointment_form extends moodleform
     /**
      * Prepare form data from an appointment record
      *
+     * A note's files are copied into a draft area of the current user only where definition() gives them its editor:
+     * a reader who may not edit the notes gets no copy of the files, the confidential teacher note's among them.
+     *
      * @param appointment $appointment appointment to edit
      * @return stdClass form data
      */
     public function prepare_appointment_data(appointment $appointment) {
         $newdata = clone($appointment->get_data());
-        $context = $this->appointment->get_scheduler()->get_context();
+        $scheduler = $this->appointment->get_scheduler();
+        $context = $scheduler->get_context();
+        $caneditnotes = $this->permissions->can_edit_notes($this->appointment);
 
-        $newdata = file_prepare_standard_editor(
-            $newdata,
-            'appointmentnote',
-            $this->noteoptions,
-            $context,
-            'mod_scheduler',
-            'appointmentnote',
-            $this->appointment->id
-        );
+        if ($scheduler->uses_appointmentnotes() && $caneditnotes) {
+            $newdata = file_prepare_standard_editor(
+                $newdata,
+                'appointmentnote',
+                $this->noteoptions,
+                $context,
+                'mod_scheduler',
+                'appointmentnote',
+                $this->appointment->id
+            );
+        }
 
-        $newdata = file_prepare_standard_editor(
-            $newdata,
-            'teachernote',
-            $this->noteoptions,
-            $context,
-            'mod_scheduler',
-            'teachernote',
-            $this->appointment->id
-        );
+        if ($scheduler->uses_teachernotes() && $caneditnotes) {
+            $newdata = file_prepare_standard_editor(
+                $newdata,
+                'teachernote',
+                $this->noteoptions,
+                $context,
+                'mod_scheduler',
+                'teachernote',
+                $this->appointment->id
+            );
+        }
         return $newdata;
     }
 
