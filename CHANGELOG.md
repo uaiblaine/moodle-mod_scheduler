@@ -5,6 +5,12 @@ notes are in `CHANGES.md`.
 
 ## Unreleased
 
+### Changed
+
+- Release zips and GitHub downloads now carry `lang/pt_br`, with every other language in the
+  repository: many sites install straight from GitHub. The package for the Moodle plugins
+  directory stays English-only and is built apart.
+
 - Version 2026113003. Second round of the external security audit, each fix with refusal tests:
   - In separate groups, a teacher who belongs to several groups may hold students of each in one
     slot: a user without "Access all groups" who shares one group with that teacher no longer
