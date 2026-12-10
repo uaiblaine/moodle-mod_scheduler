@@ -7,6 +7,18 @@ notes are in `CHANGES.md`.
 
 ### Changed
 
+- Version 2026121000, release v5.2-r3: upstream's v5.2-r3 merged. Its four security fixes were
+  already in the fork, each stricter, so the fork's code is kept in every conflict:
+  - Student lookups of the slot form's picker: the external function already checks guest access,
+    the teacher's permission to edit slots and the group restriction, and refuses a group of another
+    course or outside the teacher's groups.
+  - Message recipients: `rules::require_message_recipients()` checks every recipient against the
+    students the teacher may schedule, on the form and again before sending; the form's own session
+    key check covers upstream's added `require_sesskey()`.
+  - Forced downloads: every file area a user without the XSS risk writes is sent as an attachment;
+    only "bookinginstructions" keeps the requested mode.
+  Upstream's `scheduler_get_message_recipients()` is not taken: nothing in the fork calls it.
+
 - Release zips and GitHub downloads now carry `lang/pt_br`, with every other language in the
   repository: many sites install straight from GitHub. The package for the Moodle plugins
   directory stays English-only and is built apart.
