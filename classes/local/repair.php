@@ -19,7 +19,8 @@ namespace mod_scheduler\local;
 use mod_scheduler\course_group_helper;
 
 /**
- * Finds and repairs what earlier versions left wrong in the database; run once by the upgrade.
+ * Finds and repairs what earlier versions left wrong in the database; run once by the upgrade, and for the groups also
+ * by each restore.
  *
  * Rows that are wrong by themselves are corrected here. What needs the gradebook, the calendar or the groups API of an
  * activity is left to one {@see \mod_scheduler\task\repair_scheduler} per activity, so that an upgrade does not depend
@@ -66,12 +67,20 @@ class repair {
         if (self::find_wrong_events($schedulerid)) {
             $scheduler->rebuild_calendar();
         }
+        self::close_anonymous_groups($schedulerid, (int) $scheduler->courseid);
+    }
+
+    /**
+     * Close to the course the generated groups of the activity's anonymous slots, keeping them usable in activities.
+     *
+     * A restore asks for it too: core gives a group back with the visibility it had in the backup.
+     *
+     * @param int $schedulerid
+     * @param int $courseid the course of the activity
+     */
+    public static function close_anonymous_groups(int $schedulerid, int $courseid): void {
         foreach (self::open_anonymous_groups($schedulerid) as $group) {
-            course_group_helper::set_group_visibility(
-                (int) $group->groupid,
-                (int) $scheduler->courseid,
-                GROUPS_VISIBILITY_MEMBERS
-            );
+            course_group_helper::set_group_visibility((int) $group->groupid, $courseid, GROUPS_VISIBILITY_MEMBERS);
         }
     }
 

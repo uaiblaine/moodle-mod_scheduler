@@ -50,14 +50,25 @@ class restore_scheduler_activity_task extends restore_activity_task
     }
 
     /**
-     * Once core has restored the calendar events, write those of the slots again.
+     * Once core has restored the calendar events and the groups, correct those of the slots.
      *
      * Core gives an event back with the type it had, which names the slot of the backup, and takes the events of several
      * students in one slot for the same event, restoring only the first.
+     *
+     * Core gives a group back with the visibility it had, and a backup made before 2026122400 has the groups of anonymous
+     * slots open to the whole course. It does not count the hidden groups of the course again either: while it remembers
+     * that there are none, it shows the members of every group.
      */
     public function after_restore() {
+        global $CFG;
+
         if ($this->get_activityid()) {
             \mod_scheduler\model\scheduler::load_by_id($this->get_activityid())->rebuild_calendar();
+
+            // The visibility constants.
+            require_once($CFG->dirroot . '/mod/scheduler/lib.php');
+            \mod_scheduler\local\repair::close_anonymous_groups((int) $this->get_activityid(), (int) $this->get_courseid());
+            \core_group\visibility::update_hiddengroups_cache((int) $this->get_courseid());
         }
     }
 

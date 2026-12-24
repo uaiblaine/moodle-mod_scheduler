@@ -25,7 +25,7 @@ notes are in `CHANGES.md`.
   - Course groups generated for slots follow the member visibility of the slot, so the participants page
     no longer tells the whole course who booked. The group of an anonymous slot can no longer be used in
     the group mode of other activities. The upgrade changes only existing groups of anonymous slots, to
-    "visible to members", which keeps them usable.
+    "visible to members", which keeps them usable; a restore does the same to those of an older backup.
   - Outside the booking period students see their own appointments again. "Cancel booking" is offered for
     the group or person the booking was made for, the page names the group otherwise and says when nothing
     was cancelled; with group booking turned off, each student can cancel their own appointment.

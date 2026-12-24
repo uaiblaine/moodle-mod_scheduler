@@ -24,6 +24,8 @@
 
 namespace mod_scheduler;
 
+use PHPUnit\Framework\Attributes\DataProvider;
+
 /**
  * Restore hardening, entered through a duplication (a same-course backup and restore that copies slots).
  *
@@ -279,6 +281,71 @@ final class backup_restore_hardening_test extends \advanced_testcase {
         $slot->delete();
 
         $this->assertFalse($DB->record_exists('groups', ['id' => $groupid]));
+    }
+
+    /**
+     * After a restore into a course, a classmate does not see who booked an anonymous slot: the group a backup made
+     * before 2026122400 left open to the course is closed, and one already hidden is hidden from the first page on.
+     *
+     * @param int $slotvisibility SCHEDULER_VISIBILITY_* constant
+     * @param int $backedup visibility of the slot's group in the backup
+     * @param int $expected its visibility once restored
+     * @param bool $seen whether a classmate sees the group
+     */
+    #[DataProvider('restored_group_visibilities')]
+    public function test_restored_group_of_an_anonymous_slot_is_not_shown_to_the_course(
+        int $slotvisibility,
+        int $backedup,
+        int $expected,
+        bool $seen
+    ): void {
+        global $DB;
+
+        [$course, , $slotid, $group] = $this->make_scheduler_with_generated_group();
+        $DB->set_field('scheduler_slots', 'visibility', $slotvisibility, ['id' => $slotid]);
+        $DB->set_field('groups', 'visibility', $backedup, ['id' => $group->id]);
+        $dg = $this->getDataGenerator();
+        $target = $dg->create_course();
+        $classmate = $dg->create_and_enrol($target, 'student');
+        $teacher = $dg->create_and_enrol($target, 'editingteacher');
+        // Core remembers per course whether any group is hidden: here none was before the restore.
+        \core_group\visibility::update_hiddengroups_cache((int) $target->id);
+
+        $this->backup_and_restore_into((int) $course->id, (int) $target->id);
+
+        $slot = $this->restored_slot((int) $target->id);
+        $groupid = (int) $DB->get_field('scheduler_slots', 'coursegroupid', ['id' => $slot->id]);
+        $this->assertTrue(course_group_helper::is_generated_group($groupid, (int) $target->id));
+        $this->assertSame($expected, (int) $DB->get_field('groups', 'visibility', ['id' => $groupid]));
+        // The groups column of the participants page is read with the first call; the second asks core's memory above.
+        $this->setUser($teacher);
+        $this->assertArrayHasKey($groupid, groups_get_all_groups($target->id, 0, 0, 'g.*', true));
+        $this->assertCount(1, groups_get_members($groupid));
+        $this->setUser($classmate);
+        $this->assertSame($seen, isset(groups_get_all_groups($target->id, 0, 0, 'g.*', true)[$groupid]));
+        $this->assertCount($seen ? 1 : 0, groups_get_members($groupid));
+    }
+
+    /**
+     * Visibility of a slot and of its group in the backup, and what the restore makes of them.
+     *
+     * @return array[]
+     */
+    public static function restored_group_visibilities(): array {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/scheduler/lib.php');
+
+        return [
+            'anonymous slot, group open to the course' => [
+                SCHEDULER_VISIBILITY_ANONYMOUS, (int) GROUPS_VISIBILITY_ALL, (int) GROUPS_VISIBILITY_MEMBERS, false,
+            ],
+            'anonymous slot, group hidden' => [
+                SCHEDULER_VISIBILITY_ANONYMOUS, (int) GROUPS_VISIBILITY_OWN, (int) GROUPS_VISIBILITY_OWN, false,
+            ],
+            'slot shown to its members, group open to the course' => [
+                SCHEDULER_VISIBILITY_SLOT, (int) GROUPS_VISIBILITY_ALL, (int) GROUPS_VISIBILITY_ALL, true,
+            ],
+        ];
     }
 
     /**
