@@ -291,19 +291,24 @@ final class backup_restore_hardening_test extends \advanced_testcase {
      * @param int $backedup visibility of the slot's group in the backup
      * @param int $expected its visibility once restored
      * @param bool $seen whether a classmate sees the group
+     * @param bool $numbered whether the group has the plugin's id number in the backup; upstream never writes it
      */
     #[DataProvider('restored_group_visibilities')]
     public function test_restored_group_of_an_anonymous_slot_is_not_shown_to_the_course(
         int $slotvisibility,
         int $backedup,
         int $expected,
-        bool $seen
+        bool $seen,
+        bool $numbered = true
     ): void {
         global $DB;
 
         [$course, , $slotid, $group] = $this->make_scheduler_with_generated_group();
         $DB->set_field('scheduler_slots', 'visibility', $slotvisibility, ['id' => $slotid]);
         $DB->set_field('groups', 'visibility', $backedup, ['id' => $group->id]);
+        if (!$numbered) {
+            $DB->set_field('groups', 'idnumber', '', ['id' => $group->id]);
+        }
         $dg = $this->getDataGenerator();
         $target = $dg->create_course();
         $classmate = $dg->create_and_enrol($target, 'student');
@@ -345,7 +350,42 @@ final class backup_restore_hardening_test extends \advanced_testcase {
             'slot shown to its members, group open to the course' => [
                 SCHEDULER_VISIBILITY_SLOT, (int) GROUPS_VISIBILITY_ALL, (int) GROUPS_VISIBILITY_ALL, true,
             ],
+            'anonymous slot, group without id number' => [
+                SCHEDULER_VISIBILITY_ANONYMOUS, (int) GROUPS_VISIBILITY_ALL, (int) GROUPS_VISIBILITY_MEMBERS, false, false,
+            ],
+            'slot shown to its members, group without id number' => [
+                SCHEDULER_VISIBILITY_SLOT, (int) GROUPS_VISIBILITY_ALL, (int) GROUPS_VISIBILITY_ALL, true, false,
+            ],
         ];
+    }
+
+    /**
+     * A group without id number that the restore creates is the slot's only with the name the plugin gave it: one named
+     * otherwise is left as core restored it.
+     */
+    public function test_restore_recognises_a_group_without_id_number_by_its_name(): void {
+        global $DB;
+
+        [$course, , $slotid, $group] = $this->make_scheduler_with_generated_group();
+        $DB->set_field('scheduler_slots', 'visibility', SCHEDULER_VISIBILITY_ANONYMOUS, ['id' => $slotid]);
+        $legacy = ['id' => $group->id, 'idnumber' => '', 'visibility' => GROUPS_VISIBILITY_ALL];
+        $dg = $this->getDataGenerator();
+        foreach (['Study group' => false, $group->name => true] as $name => $recognised) {
+            $DB->update_record('groups', $legacy + ['name' => $name]);
+            $target = $dg->create_course();
+
+            $this->backup_and_restore_into((int) $course->id, (int) $target->id);
+
+            $restored = $DB->get_record('groups', ['courseid' => $target->id], '*', MUST_EXIST);
+            $named = $DB->get_field('scheduler_slots', 'coursegroupid', ['id' => $this->restored_slot((int) $target->id)->id]);
+            $this->assertSame($recognised ? (int) $restored->id : 0, (int) $named, $name);
+            $this->assertSame($recognised, course_group_helper::is_generated_group((int) $restored->id, (int) $target->id));
+            $this->assertSame(
+                (int) ($recognised ? GROUPS_VISIBILITY_MEMBERS : GROUPS_VISIBILITY_ALL),
+                (int) $restored->visibility,
+                $name
+            );
+        }
     }
 
     /**

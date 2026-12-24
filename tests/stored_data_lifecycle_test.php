@@ -99,6 +99,24 @@ final class stored_data_lifecycle_test extends \advanced_testcase {
     }
 
     /**
+     * Book a student in a second slot of an activity.
+     *
+     * @param scheduler $scheduler
+     * @param \stdClass $student
+     * @return model\appointment[] both appointments of the student
+     */
+    private function book_again(scheduler $scheduler, \stdClass $student): array {
+        $slot = new slot($scheduler);
+        foreach (['teacherid' => $this->teacher->id, 'starttime' => time() + 2 * DAYSECS, 'duration' => 10] as $field => $value) {
+            $slot->$field = $value;
+        }
+        $slot->appointmentlocation = '';
+        $slot->create_appointment()->studentid = $student->id;
+        $slot->save();
+        return array_values($scheduler->get_appointments_for_student($student->id));
+    }
+
+    /**
      * The first slot of an activity.
      *
      * @param scheduler $scheduler
@@ -247,6 +265,29 @@ final class stored_data_lifecycle_test extends \advanced_testcase {
 
         $this->assertNull($slot->get_student_appointment($this->students[0]->id)->grade);
         $this->assertEquals(80, $slot->get_student_appointment($this->students[1]->id)->grade);
+    }
+
+    /**
+     * A restore that clears a -1 computes the gradebook again, where core restored the mean that counted it; one with
+     * nothing to clear keeps the gradebook of the backup.
+     */
+    public function test_restore_corrects_the_gradebook_of_a_placeholder_grade(): void {
+        global $DB;
+        $scheduler = $this->make_scheduler(['grade' => 100]);
+        $student = $this->students[0];
+        [$app1, $app2] = $this->book_again($scheduler, $student);
+        $app1->grade = 80;
+        $app1->save();
+        $app2->grade = -1;
+        $app2->save();
+        $grade = fn(scheduler $of) => grade_get_grades($of->courseid, 'mod', 'scheduler', $of->id, $student->id)
+            ->items[0]->grades[$student->id]->grade;
+        $this->assertEquals(39.5, $grade($scheduler));
+
+        $this->assertEquals(80, $grade($this->restore_as_new()));
+
+        $DB->set_field('scheduler_appointment', 'grade', null, ['id' => $app2->id]);
+        $this->assertEquals(39.5, $grade($this->restore_as_new()));
     }
 
     /**
@@ -614,14 +655,7 @@ final class stored_data_lifecycle_test extends \advanced_testcase {
         $broken = $this->make_scheduler(['grade' => 100]);
         $sound = $this->make_scheduler(['grade' => 100]);
         $student = $this->students[0];
-        $slot = new slot($broken);
-        foreach (['teacherid' => $this->teacher->id, 'starttime' => time() + 2 * DAYSECS, 'duration' => 10] as $field => $value) {
-            $slot->$field = $value;
-        }
-        $slot->appointmentlocation = '';
-        $slot->create_appointment()->studentid = $student->id;
-        $slot->save();
-        [$app1, $app2] = $broken->get_appointments_for_student($student->id);
+        [$app1, $app2] = $this->book_again($broken, $student);
         $app1->grade = 80;
         $app1->save();
         $app2->grade = -1;

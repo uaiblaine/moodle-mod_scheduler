@@ -12,7 +12,7 @@ notes are in `CHANGES.md`.
   - Saving the appointment page with "No grade" stored the grade -1, which lowered the student's mean
     and was shown as "-1/100". It is stored as no grade; the upgrade clears the stored -1 (no real grade
     can be -1) and the gradebook of those activities is computed again. A restore of an older backup
-    clears them too.
+    does both too.
   - The slot form no longer overbooks a slot or books a student twice when a student booked while the
     form was open: nothing is saved, the teacher stays on the form with what they typed and is told why.
     It also no longer ends in an error page when several students booked, or one cancelled, meanwhile.
@@ -25,7 +25,9 @@ notes are in `CHANGES.md`.
   - Course groups generated for slots follow the member visibility of the slot, so the participants page
     no longer tells the whole course who booked. The group of an anonymous slot can no longer be used in
     the group mode of other activities. The upgrade changes only existing groups of anonymous slots, to
-    "visible to members", which keeps them usable; a restore does the same to those of an older backup.
+    "visible to members", which keeps them usable; a restore does the same to those of an older backup, also one
+    made before 2026113001 or on a site with upstream's version, whose groups have no id number: the slot keeps
+    the group, recognised by its name, instead of getting a second one at the next booking.
   - Outside the booking period students see their own appointments again. "Cancel booking" is offered for
     the group or person the booking was made for, the page names the group otherwise and says when nothing
     was cancelled; with group booking turned off, each student can cancel their own appointment.

@@ -165,9 +165,21 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
         } else {
             $data->teacherid = $this->get_mappingid('user', $data->teacherid);
 
-            $data->coursegroupid = !empty($data->coursegroupid)
-                    ? (int) $this->get_mappingid('group', $data->coursegroupid, 0)
+            $oldgroupid = (int) ($data->coursegroupid ?? 0);
+            $data->coursegroupid = $oldgroupid
+                    ? (int) $this->get_mappingid('group', $oldgroupid, 0)
                     : 0;
+
+            // A backup of upstream, or made before 2026113001, has the generated groups without the plugin's id number.
+            // Core records the context of the files only for a group it created: an existing one is never marked.
+            $mapping = $data->coursegroupid ? $this->get_mapping('group', $oldgroupid) : false;
+            if ($mapping && $mapping->parentitemid !== null) {
+                \mod_scheduler\course_group_helper::mark_restored_legacy_group(
+                    $data->coursegroupid,
+                    (int) $this->get_courseid(),
+                    (int) $oldid
+                );
+            }
 
             // Core maps a backed-up group onto an existing group of the same name in the target course; a group the
             // plugin did not generate is never the slot's group, so that nothing of the plugin changes or deletes it.
@@ -223,6 +235,7 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
         // Backups made before 2026122400 may carry -1, the "No grade" option, as a grade.
         if (isset($data->grade) && $data->grade < 0) {
             $data->grade = null;
+            $this->get_task()->recompute_gradebook();
         }
 
         // Backups made before group tracking lack this field: -1 marks the group as unknown, as the upgrade does.
