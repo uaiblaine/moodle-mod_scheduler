@@ -1992,7 +1992,7 @@ class scheduler_html_canvas extends scheduler_cached_text_canvas
                     }
 
                     if ($row == 0 && $relwidths[$col] > 0) {
-                        $cell->width = $relwidths[$col] . '%';
+                        $cell->style = 'width: ' . $relwidths[$col] . '%';
                     }
 
                     $cell->text = $text;

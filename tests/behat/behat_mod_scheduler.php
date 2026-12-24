@@ -205,6 +205,7 @@ class behat_mod_scheduler extends behat_base
 
         $xpathtarget = "(//descendant::ul[@class='form-autocomplete-suggestions'][$listnumber]//"
                        . "*[contains(concat('|', string(.), '|'),'|$item|')])";
-        $this->execute('behat_general::i_click_on', [$xpathtarget, 'xpath_element']);
+        // A suggestion at the foot of the page lies under the form's sticky buttons, which would take a click of the mouse.
+        $this->execute_js_on_node($this->find('xpath', $xpathtarget), '{{ELEMENT}}.click()');
     }
 }

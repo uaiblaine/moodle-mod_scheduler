@@ -211,8 +211,10 @@ Feature: Teachers can grade student appointments with totals automatically compu
     And I click on "seen[]" "checkbox" in the "5:00 AM" "table_row"
     Then I should see "Attendance not saved"
     And I press the escape key
-    And the field "Seen: Student 1" matches value ""
+    And the following fields in the "5:00 AM" "table_row" match these values:
+      | seen[] | |
     When I click on "seen[]" "checkbox" in the "6:00 AM" "table_row"
     And I reload the page
     Then the following fields in the "6:00 AM" "table_row" match these values:
-      | Seen: Student 2 | 1 |
+      | seen[] | 1 |
+    And "//input[@aria-label='Seen: Student 2']" "xpath_element" should exist in the "6:00 AM" "table_row"
