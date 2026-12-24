@@ -688,9 +688,20 @@ final class stored_data_lifecycle_test extends \advanced_testcase {
         global $DB;
         $make = fn() => $this->make_scheduler();
         [$stale, $missing, $double, $sound, $attended] = [$make(), $make(), $make(), $make(), $make()];
+        [$foreignteacher, $gone] = [$make(), $make()];
         $type = fn(scheduler $scheduler): string => 'SSstu:' . self::slot($scheduler)->id;
         // Restored with the id of a slot of another activity.
         $DB->set_field('event', 'eventtype', $type($sound), ['eventtype' => $type($stale), 'userid' => $this->students[0]->id]);
+        // Only the teacher's event is another slot's: no student misses one.
+        $DB->set_field(
+            'event',
+            'eventtype',
+            'SSsup:' . self::slot($sound)->id,
+            ['eventtype' => 'SSsup:' . self::slot($foreignteacher)->id]
+        );
+        // Events of a slot that does not exist, and an attended booking, which misses no event.
+        $DB->set_field('event', 'eventtype', 'SSstu:999999', ['eventtype' => $type($gone)]);
+        $DB->set_field('scheduler_appointment', 'attended', 1, ['slotid' => self::slot($gone)->id]);
         $DB->delete_records('event', ['eventtype' => $type($missing), 'userid' => $this->students[1]->id]);
         $event = $DB->get_record('event', ['eventtype' => $type($double), 'userid' => $this->students[0]->id]);
         unset($event->id);
@@ -702,14 +713,17 @@ final class stored_data_lifecycle_test extends \advanced_testcase {
 
         repair::queue_all();
 
-        $expected = [(int) $stale->id, (int) $missing->id, (int) $double->id];
+        $expected = [
+            (int) $stale->id, (int) $missing->id, (int) $double->id, (int) $foreignteacher->id, (int) $gone->id,
+        ];
         sort($expected);
         $this->assertSame($expected, $this->run_repairs());
-        foreach ([$stale, $missing, $double, $sound] as $scheduler) {
+        foreach ([$stale, $missing, $double, $foreignteacher, $sound] as $scheduler) {
             $this->assertSame($this->expected_events(self::slot($scheduler)), self::events($scheduler));
         }
         $this->assertEqualsCanonicalizing($soundids, $DB->get_fieldset('event', 'id', ['instance' => $sound->id]));
         $this->assertSame([], self::events($attended));
+        $this->assertSame([], self::events($gone));
         repair::queue_all();
         $this->assertSame([], $this->run_repairs());
     }

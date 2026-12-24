@@ -682,7 +682,7 @@ final class teacher_concurrent_changes_test extends \advanced_testcase {
     }
 
     /**
-     * Form data of "Add repeated slots" on every weekday.
+     * Form data of "Add repeated slots", from Monday to Friday unless the fields say otherwise.
      *
      * @param int[] $from year, month, day
      * @param int[] $to year, month, day
@@ -712,7 +712,7 @@ final class teacher_concurrent_changes_test extends \advanced_testcase {
             'notes_editor' => ['text' => '', 'format' => FORMAT_HTML, 'itemid' => file_get_unused_draft_itemid()],
         ]);
         foreach (['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as $day) {
-            $data->$day = (int) !in_array($day, ['saturday', 'sunday']);
+            $data->$day ??= (int) !in_array($day, ['saturday', 'sunday']);
         }
         return $data;
     }
@@ -725,9 +725,16 @@ final class teacher_concurrent_changes_test extends \advanced_testcase {
      * @param int[] $to
      * @param int[] $hours start and end hour
      * @param string[] $expected the days, as Y-m-d H:i of each day's first slot
+     * @param int $sunday whether Sunday, the day the clocks change, is chosen too
      */
     #[DataProvider('clock_changes')]
-    public function test_session_across_a_clock_change(array $from, array $to, array $hours, array $expected): void {
+    public function test_session_across_a_clock_change(
+        array $from,
+        array $to,
+        array $hours,
+        array $expected,
+        int $sunday = 0
+    ): void {
         global $DB;
         $this->setTimezone('Europe/Lisbon', 'Europe/Lisbon');
         $data = $this->session_data($from, $to, [
@@ -735,6 +742,7 @@ final class teacher_concurrent_changes_test extends \advanced_testcase {
             'endhour' => $hours[1],
             'endminute' => $hours[2] ?? 0,
             'duration' => ($hours[1] - $hours[0]) * 60 + ($hours[2] ?? 0),
+            'sunday' => $sunday,
         ]);
         $url = new \moodle_url('/mod/scheduler/view.php', ['id' => $this->scheduler->cmid]);
         $this->assert_refused(
@@ -766,6 +774,12 @@ final class teacher_concurrent_changes_test extends \advanced_testcase {
             'a midnight session in autumn' => [
                 [2027, 10, 28], [2027, 11, 2], [0, 1],
                 $days(['10-28', '10-29', '11-01', '11-02'], '00:00'),
+            ],
+            // Midnight and 25 hours: a walk by 24 hours stays on this Sunday twice.
+            'the day of 25 hours itself' => [
+                [2027, 10, 29], [2027, 11, 1], [9, 12],
+                $days(['10-29', '10-31', '11-01'], '09:00'),
+                1,
             ],
             'one day only' => [[2027, 3, 26], [2027, 3, 26], [9, 12], $days(['03-26'], '09:00')],
         ];

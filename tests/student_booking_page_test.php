@@ -159,7 +159,8 @@ final class student_booking_page_test extends \advanced_testcase {
         global $DB;
         set_config('groupscheduling', 1, 'mod_scheduler');
         $student = $this->students[0];
-        $scheduler = $this->make_scheduler(['bookingrouping' => 0], 0, [$student->id]);
+        // The student may book again, so only the period keeps the free slot from them.
+        $scheduler = $this->make_scheduler(['bookingrouping' => 0, 'maxbookings' => 0], 0, [$student->id]);
         $DB->set_field('scheduler_slots', 'appointmentlocation', 'Room 42', ['schedulerid' => $scheduler->id]);
         $this->getDataGenerator()->get_plugin_generator('mod_scheduler')->create_slot([
             'schedulerid' => $scheduler->cmid,
@@ -189,7 +190,7 @@ final class student_booking_page_test extends \advanced_testcase {
         // Control: while booking is open, the free slot, the group menu and the cancel button are there.
         $DB->update_record('scheduler', ['id' => $scheduler->id, 'bookingstart' => 0, 'bookingend' => 0]);
         $html = $this->page($scheduler, $student, ['appointgroup' => 0]);
-        foreach (['Room 42', 'cancelbooking', 'appointgroupform'] as $text) {
+        foreach (['Room 42', 'Free room', 'slotbookertable', 'cancelbooking', 'appointgroupform'] as $text) {
             $this->assertStringContainsString($text, $html);
         }
     }
