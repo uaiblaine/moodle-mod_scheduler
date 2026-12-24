@@ -203,3 +203,16 @@ Feature: Teachers can grade student appointments with totals automatically compu
     But I should see "2/10" in the "4:00 AM" "table_row"
     And I click on "Student 2" "text" in the "3:00 AM" "table_row"
     And I should see "2.00" in the "div.totalgrade" "css_element"
+
+  @javascript
+  Scenario: The attendance box goes back, with a message, when the change could not be saved
+    When I am on the "scheduler1" Activity page logged in as "teacher1"
+    And the bookings of "student1" in all schedulers are deleted elsewhere
+    And I click on "seen[]" "checkbox" in the "5:00 AM" "table_row"
+    Then I should see "Attendance not saved"
+    And I press the escape key
+    And the field "Seen: Student 1" matches value ""
+    When I click on "seen[]" "checkbox" in the "6:00 AM" "table_row"
+    And I reload the page
+    Then the following fields in the "6:00 AM" "table_row" match these values:
+      | Seen: Student 2 | 1 |

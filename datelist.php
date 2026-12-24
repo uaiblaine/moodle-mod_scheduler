@@ -160,7 +160,8 @@ if ($numrecords) {
         );
         $whodata = html_writer::link($whourl, s($row->studentfullname));
         $whatdata = $output->format_notes($row->notes, $row->notesformat, $row->context, 'slotnote', $row->sid);
-        $gradedata = $row->scale == 0 ? '' : $output->format_grade($row->scale, $row->grade);
+        // Another activity's rule per row; a grade the viewer may not see leaves the cell empty, not "No grade".
+        $gradedata = $row->showgrade ? $output->format_grade($row->scale, $row->grade) : '';
 
         $dataset = [
                         $coursedata,

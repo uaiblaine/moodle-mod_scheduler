@@ -1174,6 +1174,9 @@ class scheduler_filecount_field extends scheduler_export_field
  */
 class scheduler_grade_field extends scheduler_export_field
 {
+    /** @var \mod_scheduler\local\teacher\rules[] the current user's rules, by scheduler id, once built */
+    protected $rules = [];
+
     /**
      * Retrieve the unique id (a string) for this field
      */
@@ -1210,6 +1213,13 @@ class scheduler_grade_field extends scheduler_export_field
      */
     public function get_value(slot $slot, $appointment) {
         if (! $appointment instanceof appointment) {
+            return '';
+        }
+
+        // A grade the gradebook hides from the user leaves the cell empty, not "No grade".
+        $scheduler = $slot->get_scheduler();
+        $this->rules[(int) $scheduler->id] ??= \mod_scheduler\local\teacher\rules::for_current_user($scheduler);
+        if (!$this->rules[(int) $scheduler->id]->can_view_grade($appointment)) {
             return '';
         }
 
@@ -2439,6 +2449,9 @@ class scheduler_export
 
         $str = implode(' - ', $strs);
         $this->canvas->write_string($row, 0, $str, $this->canvas->formatboldit);
-        $this->canvas->merge_cells($row, 0, $cols - 1);
+        // With one other column or none there is nothing to merge; no canvas accepts a range that ends before column 0.
+        if ($cols > 1) {
+            $this->canvas->merge_cells($row, 0, $cols - 1);
+        }
     }
 }

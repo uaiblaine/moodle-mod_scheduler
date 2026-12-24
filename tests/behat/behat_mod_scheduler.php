@@ -178,6 +178,19 @@ class behat_mod_scheduler extends behat_base
     }
 
     /**
+     * Deletes the appointments of a student behind the open page, as another request would.
+     *
+     * @Given /^the bookings of "([^"]*)" in all schedulers are deleted elsewhere$/
+     *
+     * @param string $username
+     */
+    public function the_bookings_in_all_schedulers_are_deleted_elsewhere(string $username) {
+        global $DB;
+
+        $DB->delete_records('scheduler_appointment', ['studentid' => $this->get_user_id_by_identifier($username)]);
+    }
+
+    /**
      * Select item from the nth autocomplete list.
      *
      * @Given /^I click on "([^"]*)" item in autocomplete list number (\d+)$/

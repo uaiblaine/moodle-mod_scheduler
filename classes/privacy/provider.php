@@ -525,7 +525,7 @@ class provider implements
     /**
      * Delete a student's appointments in one scheduler the way the interface removes a booking.
      *
-     * Each goes through the scheduler's delete_appointment(), which saves the slot: the appointment's files
+     * Each goes through the scheduler's delete_appointment(), as in the interface: the appointment's files
      * go with it, the student's calendar event for the slot is removed and the teacher's event renamed, and
      * the student's grade is recomputed.
      *

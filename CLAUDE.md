@@ -27,6 +27,19 @@ mini cluster at `mod/scheduler`.
   adding packs would conflict with every upstream string change; the Portuguese strings come from
   AMOS.
 
+## Decisions the code relies on
+
+- "No grade" is `null` in `scheduler_appointment.grade`; -1 is only the value of the select's option.
+- A teacher-side write decides on rows read again inside `booking::with_lock()`: the slot form throws
+  `slot_changed_exception` before its first write, and the screens show the form again.
+- The visibility of a generated course group follows the slot's (`course_group_helper::group_visibility()`):
+  anonymous is `GROUPS_VISIBILITY_OWN`, so core turns off its participation. Core's `groups_is_member()`
+  answers for the current user, so memberships of these groups are read from the table.
+- `slot::save()` writes only the appointments and events that changed: a new field of an appointment or an
+  event needs no flag, but a side effect of saving an unchanged one no longer runs. Booking and cancelling do not
+  save the slot at all: they write their own appointment, its student's event and the teacher's.
+- Lists that print grades to a teacher ask `rules::can_view_grade()`, and leave the cell empty when it refuses.
+
 ## Agent orchestration budget (fleet rule, repeated here on purpose)
 
 Section 6 of `~/dev/CLAUDE.md` (`moodle-dev/CLAUDE.fleet.md`) is the authority and says why.

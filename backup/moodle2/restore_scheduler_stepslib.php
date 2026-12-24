@@ -108,16 +108,17 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
 
         if ($data->bookingrouping > 0) {
             if ($this->isduplicate) {
-                // A duplicate stays in its course and keeps the grouping id, which must exist there.
-                $DB->get_record(
-                    'groupings',
-                    ['id' => $data->bookingrouping, 'courseid' => $this->get_courseid()],
-                    'id',
-                    MUST_EXIST
-                );
+                // A duplicate stays in its course and keeps the grouping id, when it still exists there.
+                $grouping = ['id' => $data->bookingrouping, 'courseid' => $this->get_courseid()];
+                $newgrouping = $DB->get_field('groupings', 'id', $grouping);
             } else {
-                $data->bookingrouping = $this->get_mappingid('grouping', $data->bookingrouping);
+                $newgrouping = $this->get_mappingid('grouping', $data->bookingrouping);
             }
+            if (!$newgrouping) {
+                // No grouping to bind the group bookings to: 0 would open them to every group of the course.
+                $this->log('scheduler: booking grouping not found, group booking turned off', backup::LOG_WARNING);
+            }
+            $data->bookingrouping = $newgrouping ?: -1;
         }
 
         $data->groupcreation = (int) ($data->groupcreation ?? 0);
@@ -150,7 +151,8 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
         $data->schedulerid = $this->get_new_parentid('scheduler');
         $data->starttime = $this->apply_date_offset($data->starttime);
         $data->timemodified = $this->apply_date_offset($data->timemodified);
-        $data->emaildate = $this->apply_date_offset($data->emaildate);
+        // The value -1 marks a reminder already sent; it is no date.
+        $data->emaildate = $data->emaildate > 0 ? $this->apply_date_offset($data->emaildate) : $data->emaildate;
         $data->hideuntil = $this->apply_date_offset($data->hideuntil);
         if ($this->copyslots && !$userinfo) {
             // Same-site, same-course duplication preserves the teacher assignment; a slot whose teacher
@@ -217,6 +219,11 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
         $data->timemodified = $this->apply_date_offset($data->timemodified);
 
         $data->studentid = $this->get_mappingid('user', $data->studentid);
+
+        // Backups made before 2026122400 may carry -1, the "No grade" option, as a grade.
+        if (isset($data->grade) && $data->grade < 0) {
+            $data->grade = null;
+        }
 
         // Backups made before group tracking lack this field: -1 marks the group as unknown, as the upgrade does.
         $bookinggroupid = (int) ($data->bookinggroupid ?? -1);

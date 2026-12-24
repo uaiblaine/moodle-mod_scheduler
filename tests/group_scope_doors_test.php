@@ -379,12 +379,16 @@ final class group_scope_doors_test extends \advanced_testcase {
         $booked2 = $this->make_slot($this->teacher2, [$this->studentb]);
         $empty2 = $this->make_slot($this->teacher2);
 
+        \core\notification::fetch();
         $this->assert_accepted($this->actor, 'deleteallunused');
+        // The slots out of scope are not told about: no "kept" beside the count of slots deleted.
+        $this->assertCount(1, \core\notification::fetch());
         $this->assertFalse($DB->record_exists('scheduler_slots', ['id' => $empty1->id]));
         $this->assertTrue($DB->record_exists('scheduler_slots', ['id' => $empty2->id]));
         $this->assertTrue($DB->record_exists('scheduler_slots', ['id' => $booked1->id]));
 
         $this->assert_accepted($this->actor, 'deleteall');
+        $this->assertCount(1, \core\notification::fetch());
         $this->assertFalse($DB->record_exists('scheduler_slots', ['id' => $booked1->id]));
         $this->assertTrue($DB->record_exists('scheduler_slots', ['id' => $booked2->id]));
         $this->assertTrue($DB->record_exists('scheduler_slots', ['id' => $empty2->id]));

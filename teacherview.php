@@ -169,8 +169,7 @@ if ($action == 'addslot') {
 
     if ($mform->is_cancelled()) {
         redirect($viewurl);
-    } else if ($formdata = $mform->get_data()) {
-        $slot = $mform->save_slot(0, $formdata);
+    } else if (($formdata = $mform->get_data()) && ($slot = scheduler_teacher_save_slot($mform, 0, $formdata))) {
         \mod_scheduler\event\slot_added::create_from_slot($slot)->trigger();
         redirect(
             $viewurl,
@@ -208,8 +207,7 @@ if ($action == 'updateslot') {
 
     if ($mform->is_cancelled()) {
         redirect($viewurl);
-    } else if ($formdata = $mform->get_data()) {
-        $mform->save_slot($slotid, $formdata);
+    } else if (($formdata = $mform->get_data()) && scheduler_teacher_save_slot($mform, $slotid, $formdata)) {
         redirect(
             $viewurl,
             get_string('slotupdated', 'scheduler'),
@@ -561,7 +559,7 @@ if ($slots) {
                 $app,
                 false,
                 $app->is_attended(),
-                true,
+                $rules->can_view_grade($app),
                 $scheduler->uses_studentdata(),
                 $permissions->can_edit_attended($app)
             );

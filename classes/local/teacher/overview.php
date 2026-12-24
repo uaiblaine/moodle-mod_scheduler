@@ -16,7 +16,9 @@
 
 namespace mod_scheduler\local\teacher;
 
+use mod_scheduler\model\appointment;
 use mod_scheduler\model\scheduler;
+use mod_scheduler\model\slot;
 use mod_scheduler\permission\permissions_manager;
 use mod_scheduler\permission\scheduler_permissions;
 
@@ -95,8 +97,10 @@ class overview {
      * @param int $viewerid the viewing user
      * @param int $activegroup the active group of the page's group menu, 0 for "all"; it narrows the rows of the
      *        page's own activity, the viewer's own slots included
-     * @return array rows keyed by appointment id, each with 'context' (context_module), 'scheduler' (scheduler) and
-     *         'departmentdisplay' (escaped, '' when the department is not an identity field there)
+     * @return array rows keyed by appointment id, each with 'context' (context_module), 'scheduler' (scheduler),
+     *         'departmentdisplay' (escaped, '' when the department is not an identity field there) and 'showgrade'
+     *         ({@see rules::can_view_grade()}); 'grade' is null where it is false. While a row hides its grade the rows
+     *         are not sorted by grade, since their order would tell it
      */
     public static function get_rows(
         scheduler $scheduler,
@@ -177,7 +181,27 @@ class overview {
             $row->departmentdisplay = $activity->showdepartment ? s((string) $row->studentdepartment) : '';
             $rows[$id] = $row;
         }
-        return self::filter_rows_by_groups($rows, $activities, (int) $scheduler->id, $viewerid, $activegroup);
+        $rows = self::filter_rows_by_groups($rows, $activities, (int) $scheduler->id, $viewerid, $activegroup);
+
+        $hidden = false;
+        foreach ($rows as $row) {
+            $slot = new slot($row->scheduler);
+            $slot->load_record((object) ['id' => $row->sid, 'teacherid' => $row->teacherid]);
+            $appointment = new appointment($slot);
+            $appointment->load_record((object) ['id' => $row->id, 'studentid' => $row->studentid]);
+            $row->showgrade = $activities[(int) $row->schedulerid]->rules->can_view_grade($appointment);
+            if (!$row->showgrade) {
+                $row->grade = null;
+                $hidden = $hidden || $row->scale != 0;
+            }
+        }
+
+        $sortkeys = explode(',', $sort);
+        $othersortkeys = preg_grep('/^\s*grade\b/i', $sortkeys, PREG_GREP_INVERT);
+        if ($hidden && count($othersortkeys) < count($sortkeys)) {
+            return self::get_rows($scheduler, $scope, $teacherid, implode(',', $othersortkeys), $viewerid, $activegroup);
+        }
+        return $rows;
     }
 
     /**

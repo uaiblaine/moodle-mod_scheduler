@@ -63,6 +63,11 @@ class scheduler extends mvc_record_model
     protected $slots;
 
     /**
+     * @var bool whether delete() is removing the activity, its grade item already gone
+     */
+    protected $beingdeleted = false;
+
+    /**
      * Retrieve the name of the underlying database table.
      *
      * @return string
@@ -128,11 +133,24 @@ class scheduler extends mvc_record_model
 
     /**
      * Delete the scheduler
+     *
+     * The grade item goes first and the rest leaves the gradebook alone: when a course is deleted, core has removed its
+     * gradebook already, and any grade written now would create the course's category and total again.
      */
     public function delete() {
-        $this->delete_all_slots();
+        $this->beingdeleted = true;
         scheduler_grade_item_delete($this);
+        $this->delete_all_slots();
         parent::delete();
+    }
+
+    /**
+     * Whether the activity itself is being deleted, so that the deletion of its parts writes no grades.
+     *
+     * @return bool
+     */
+    public function is_being_deleted(): bool {
+        return $this->beingdeleted;
     }
 
     /**
@@ -140,7 +158,27 @@ class scheduler extends mvc_record_model
      */
     public function delete_all_slots() {
         $this->slots->delete_children();
-        scheduler_grade_item_update($this, 'reset');
+        if (!$this->beingdeleted) {
+            scheduler_grade_item_update($this, 'reset');
+        }
+    }
+
+    /**
+     * Write the calendar events of every slot again, and delete any other event of this scheduler's slots: those that
+     * carry the id of a slot of another activity, as core restores them.
+     */
+    public function rebuild_calendar(): void {
+        global $DB;
+
+        $DB->delete_records_select(
+            'event',
+            "modulename = 'scheduler' AND instance = :instance AND ("
+                . $DB->sql_like('eventtype', ':student') . ' OR ' . $DB->sql_like('eventtype', ':teacher') . ')',
+            ['instance' => $this->id, 'student' => 'SSstu:%', 'teacher' => 'SSsup:%']
+        );
+        foreach ($this->get_all_slots() as $slot) {
+            $slot->rebuild_calendar();
+        }
     }
 
     /**
@@ -586,6 +624,30 @@ class scheduler extends mvc_record_model
             return true;
         }
         return \mod_scheduler\permission\permissions_manager::holds('moodle/grade:viewhidden', $this->get_context(), $viewerid);
+    }
+
+    /**
+     * The students with an appointment in this scheduler whose grade the gradebook hides (the grade or its item, hidden
+     * or hidden until a date).
+     *
+     * @return int[] student ids
+     */
+    public function get_students_with_hidden_grade(): array {
+        global $DB;
+
+        $studentids = $DB->get_fieldset_sql(
+            'SELECT DISTINCT a.studentid
+               FROM {scheduler_slots} s
+               JOIN {scheduler_appointment} a ON a.slotid = s.id
+              WHERE s.schedulerid = ?',
+            [$this->id]
+        );
+        if (!$studentids) {
+            return [];
+        }
+        $items = grade_get_grades($this->courseid, 'mod', 'scheduler', $this->id, $studentids)->items;
+        $grades = $items ? $items[0]->grades : [];
+        return array_map('intval', array_keys(array_filter($grades, fn($grade) => (bool) $grade->hidden)));
     }
 
     /**
@@ -1372,21 +1434,33 @@ class scheduler extends mvc_record_model
             return count($studs);
         }
 
-        $schedstuds = [];
-        foreach ($studs as $stud) {
-            $include = false;
-            if ($this->allows_unlimited_bookings()) {
-                $include = !$onlymandatory || !$this->has_slots_for_student($stud->id, false, false);
-            } else {
-                $include = ($this->count_bookable_appointments($stud->id, false) != 0);
-            }
-
-            if ($include) {
-                $schedstuds[$stud->id] = $stud;
-            }
+        $unlimited = $this->allows_unlimited_bookings();
+        if ($unlimited && !$onlymandatory) {
+            return $studs;
         }
 
-        return $schedstuds;
+        // Without a limit, whoever has a booking need not book; with one, the bookings count as in
+        // count_bookable_appointments().
+        $booked = $this->count_bookings_by_student(!$unlimited && $this->schedulermode == 'onetime');
+        $limit = $unlimited ? 1 : $this->maxbookings;
+        return array_filter($studs, fn($stud) => ($booked[$stud->id] ?? 0) < $limit);
+    }
+
+    /**
+     * Count the bookings of every student of this scheduler, in one query.
+     *
+     * @param bool $onlyunattended leave the attended ones out
+     * @return int[] counts keyed by student id; a student without a booking has no entry
+     */
+    protected function count_bookings_by_student(bool $onlyunattended): array {
+        global $DB;
+
+        $sql = 'SELECT a.studentid, COUNT(a.id) AS bookings
+                  FROM {scheduler_slots} s
+                  JOIN {scheduler_appointment} a ON a.slotid = s.id
+                 WHERE s.schedulerid = :schedulerid' . ($onlyunattended ? ' AND a.attended = 0' : '') . '
+              GROUP BY a.studentid';
+        return array_map('intval', $DB->get_records_sql_menu($sql, ['schedulerid' => $this->id]));
     }
 
     /**
@@ -1397,25 +1471,34 @@ class scheduler extends mvc_record_model
      * @return \stdClass[] moodle group records keyed by group id; empty if no group can book.
      */
     public function get_groups_for_scheduling() {
-        // Get all groups that can book slots.
-        $groups = $this->get_available_groups();
+        global $DB;
 
-        foreach ($groups as $groupid => $group) {
-            $groupalreadybooked = $this->has_slots_booked_for_group(
-                $group->id,
-                false,
-                $this->schedulermode === 'onetime'
-            );
+        // The rule of has_slots_booked_for_group(), for every group at once: the groups recorded, and those of the
+        // students whose booking is from before groups were recorded.
+        $where = 's.schedulerid = :schedulerid' . ($this->schedulermode === 'onetime' ? ' AND a.attended = 0' : '');
+        $params = ['schedulerid' => $this->id];
+        $booked = $DB->get_fieldset_sql(
+            "SELECT DISTINCT a.bookinggroupid
+               FROM {scheduler_slots} s
+               JOIN {scheduler_appointment} a ON a.slotid = s.id
+              WHERE $where AND a.bookinggroupid > 0",
+            $params
+        );
+        $legacy = $DB->get_fieldset_sql(
+            "SELECT DISTINCT gm.groupid
+               FROM {scheduler_slots} s
+               JOIN {scheduler_appointment} a ON a.slotid = s.id
+               JOIN {groups_members} gm ON gm.userid = a.studentid
+              WHERE $where AND a.bookinggroupid = -1",
+            $params
+        );
 
-            if ($groupalreadybooked) {
-                unset($groups[$groupid]);
-            }
-        }
-        return $groups;
+        return array_diff_key($this->get_available_groups(), array_flip($booked), array_flip($legacy));
     }
 
     /**
-     * Delete an appointment through its slot, so that grades, note files and calendar events follow.
+     * Delete an appointment with everything it left elsewhere ({@see appointment::delete()}); the slot and its other
+     * appointments are not written.
      *
      * Does nothing if the appointment does not exist.
      *
@@ -1430,11 +1513,7 @@ class scheduler extends mvc_record_model
         }
 
         $slot = $this->get_slot($oldrecord->slotid);
-        $appointment = $slot->get_appointment($appointmentid);
-
-        // Delete the appointment.
-        $slot->remove_appointment($appointment);
-        $slot->save();
+        $slot->get_appointment($appointmentid)->delete();
     }
 
     /**

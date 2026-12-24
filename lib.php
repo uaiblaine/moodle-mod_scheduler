@@ -134,8 +134,20 @@ function scheduler_delete_instance($id) {
         return false;
     }
 
-    $scheduler = scheduler::load_by_id($id);
-    $scheduler->delete();
+    if (get_coursemodule_from_instance('scheduler', $id)) {
+        $scheduler = scheduler::load_by_id($id);
+        $scheduler->delete();
+    } else {
+        // Without a course module, as core passes one when it deletes a course, the model cannot be loaded: the rows go.
+        scheduler_grade_item_delete($DB->get_record('scheduler', ['id' => $id], '*', MUST_EXIST));
+        $DB->delete_records_select(
+            'scheduler_appointment',
+            'slotid IN (SELECT id FROM {scheduler_slots} WHERE schedulerid = ?)',
+            [$id]
+        );
+        $DB->delete_records('scheduler_slots', ['schedulerid' => $id]);
+        $DB->delete_records('scheduler', ['id' => $id]);
+    }
 
     // Clean up any possibly remaining event records.
     $params = ['modulename' => 'scheduler', 'instance' => $id];
@@ -319,10 +331,12 @@ function scheduler_reset_course_form_defaults($course) {
  * Course reset callback, called by reset_course_userdata().
  *
  * In every scheduler of the course, deletes all slots with their appointments when 'reset_scheduler_slots'
- * is set, or else only the appointments when 'reset_scheduler_appointments' is set.
+ * is set, or else only the appointments when 'reset_scheduler_appointments' is set. When the course start date moves,
+ * the booking period of every scheduler moves with it; slots that are kept stay at their dates, since the students
+ * booked them there.
  *
  * @param object $data the reset options
- * @return array status entries for the reset report, one per scheduler
+ * @return array status entries for the reset report, one per scheduler reset and one for the dates
  */
 function scheduler_reset_userdata($data) {
     global $CFG, $DB;
@@ -359,6 +373,12 @@ function scheduler_reset_userdata($data) {
                 ];
             }
         }
+    }
+
+    // Any date added here is also one the restore step rolls forward.
+    if (!empty($data->timeshift)) {
+        shift_course_mod_dates('scheduler', ['bookingstart', 'bookingend'], $data->timeshift, $data->courseid);
+        $status[] = ['component' => $componentstr, 'item' => get_string('date'), 'error' => false];
     }
 
     return $status;
@@ -442,14 +462,18 @@ function scheduler_grade_item_update($scheduler, $grades = null) {
     }
 
     $moduleid = $DB->get_field('modules', 'id', ['name' => 'scheduler']);
-    $cmid = $DB->get_field('course_modules', 'id', ['module' => $moduleid, 'instance' => $scheduler->id]);
+    $cm = $DB->get_record('course_modules', ['module' => $moduleid, 'instance' => $scheduler->id], 'id, idnumber');
 
     if ($scheduler->scale == 0) {
         // Delete any grade item.
         scheduler_grade_item_delete($scheduler);
         return 0;
     } else {
-        $params = ['itemname' => $scheduler->name, 'idnumber' => $cmid];
+        $params = ['itemname' => $scheduler->name];
+        if ($cm) {
+            // The ID number the teacher gave the activity, which core copies to the item.
+            $params['idnumber'] = $cm->idnumber;
+        }
 
         if ($scheduler->scale > 0) {
             $params['gradetype'] = GRADE_TYPE_VALUE;

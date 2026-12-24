@@ -89,8 +89,8 @@ if ($showowngrades) {
     }
 }
 
-// Print group selection menu if given.
-if ($scheduler->is_group_scheduling_enabled()) {
+// Print group selection menu if given; it serves booking and cancelling, so only while booking is open.
+if ($bookingisopen && $scheduler->is_group_scheduling_enabled()) {
     $groupchoice = [];
     if ($scheduler->is_individual_scheduling_enabled()) {
         $groupchoice[0] = get_string('myself', 'scheduler');
@@ -114,15 +114,11 @@ if ($scheduler->is_group_scheduling_enabled()) {
 if (!$scheduler->has_booking_started()) {
     $message = get_string('bookingnotstarted', 'scheduler', userdate($scheduler->bookingstart));
     echo $output->notification($message, \core\output\notification::NOTIFY_INFO);
-    echo $output->footer();
-    return;
 }
 
 if ($scheduler->has_booking_ended()) {
     $message = get_string('bookingended', 'scheduler', userdate($scheduler->bookingend));
     echo $output->notification($message, \core\output\notification::NOTIFY_INFO);
-    echo $output->footer();
-    return;
 }
 
 // The co-booked students of a slot are listed only within the student's groups.
@@ -200,11 +196,32 @@ if (count($upcomingslots) > 0) {
             $cancancel = $cancancel && ($appointgroup >= 0);
         }
 
-        $slottable->add_slot($slot, $appointment, $others, $cancancel, $canedit, $canview);
+        // The booking is cancelled for the group or the person it was made for; otherwise the page says which.
+        $cancelnote = '';
+        if ($cancancel && !\mod_scheduler\local\booking::is_booked_for($scheduler, $appointment, $appointgroup)) {
+            $cancancel = false;
+            $bookinggroup = $mygroupsforscheduling[(int) $appointment->bookinggroupid] ?? null;
+            if ($bookinggroup) {
+                $groupname = format_string($bookinggroup->name, true, ['context' => $context]);
+                $cancelnote = get_string('bookedforgroup', 'scheduler', $groupname);
+            } else if ((int) $appointment->bookinggroupid === 0 && $scheduler->is_individual_scheduling_enabled()) {
+                $cancelnote = get_string('bookedformyself', 'scheduler');
+            } else {
+                $cancelnote = get_string('bookedforothers', 'scheduler');
+            }
+        }
+
+        $slottable->add_slot($slot, $appointment, $others, $cancancel, $canedit, $canview, true, true, $cancelnote);
     }
 
     echo $output->heading(get_string('upcomingslots', 'scheduler'), 3);
     echo $output->render($slottable);
+}
+
+if (!$bookingisopen) {
+    // Nothing can be booked now: the student's own appointments above are the whole page.
+    echo $output->footer();
+    return;
 }
 
 if ($appointgroup > 0) {

@@ -175,12 +175,14 @@ class mvc_child_list
     }
 
     /**
-     * Save all child records to the database.
+     * Save the new and changed child records to the database, and delete the removed ones.
      */
     public function save_children() {
         if (!is_null($this->children)) {
             foreach ($this->children as $child) {
-                $child->save();
+                if ($child->is_changed()) {
+                    $child->save();
+                }
             }
         }
 

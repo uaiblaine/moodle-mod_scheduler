@@ -119,6 +119,58 @@ class course_group_helper {
     }
 
     /**
+     * The visibility of the course group generated for a slot, which says who booked the slot: the same people the slot
+     * shows its members to.
+     *
+     * The group of an anonymous slot is seen by its own member alone, and core allows no group mode nor messaging with
+     * such a group; the group of a slot shown to its members can still be used in other activities.
+     *
+     * @param int $slotvisibility SCHEDULER_VISIBILITY_* constant (lib.php)
+     * @return int GROUPS_VISIBILITY_* constant
+     */
+    public static function group_visibility(int $slotvisibility): int {
+        return match ($slotvisibility) {
+            SCHEDULER_VISIBILITY_ALL => GROUPS_VISIBILITY_ALL,
+            SCHEDULER_VISIBILITY_ANONYMOUS => GROUPS_VISIBILITY_OWN,
+            default => GROUPS_VISIBILITY_MEMBERS,
+        };
+    }
+
+    /**
+     * Give a slot's generated group another visibility; a group the plugin did not generate is not changed.
+     *
+     * @param int $groupid the slot's coursegroupid, 0 for none
+     * @param int $courseid the course of the slot's activity
+     * @param int $visibility GROUPS_VISIBILITY_* constant
+     */
+    public static function set_group_visibility(int $groupid, int $courseid, int $visibility): void {
+        global $CFG;
+
+        if (!self::is_generated_group($groupid, $courseid)) {
+            return;
+        }
+
+        require_once($CFG->dirroot . '/group/lib.php');
+
+        $group = groups_get_group($groupid, '*', MUST_EXIST);
+        if ((int) $group->visibility === $visibility) {
+            return;
+        }
+
+        $usable = [(int) GROUPS_VISIBILITY_ALL, (int) GROUPS_VISIBILITY_MEMBERS];
+        if (in_array($visibility, $usable, true) && !in_array((int) $group->visibility, $usable, true)) {
+            // Core took the group out of the activities' group mode when it was hidden from its own members.
+            $group->participation = 1;
+        }
+        $group->visibility = $visibility;
+        // Core reads the messaging choice from the group; it is kept.
+        $contextid = \context_course::instance($courseid)->id;
+        $conversation = \core_message\api::get_conversation_by_area('core_group', 'groups', $groupid, $contextid);
+        $group->enablemessaging = !empty($conversation->enabled);
+        groups_update_group($group);
+    }
+
+    /**
      * Adds individually booked students to the slot's generated course group, creating the group if needed.
      *
      * A slot that names a group the plugin did not generate gets a generated group of its own
@@ -162,7 +214,10 @@ class course_group_helper {
         require_once($CFG->dirroot . '/group/lib.php');
 
         $groupid = \scheduler_create_coursegroup($slot);
-        foreach ($studentids as $studentid) {
+        // The members are read here: core's groups_is_member(), which groups_add_member() asks, answers only for the
+        // memberships the current user may see, and the student who books may not see the others'.
+        $members = $DB->get_fieldset('groups_members', 'userid', ['groupid' => $groupid]);
+        foreach (array_diff($studentids, $members) as $studentid) {
             \groups_add_member($groupid, $studentid);
         }
     }
@@ -203,7 +258,20 @@ class course_group_helper {
 
         require_once($CFG->dirroot . '/group/lib.php');
 
-        \groups_remove_member($groupid, (int) $appointment->studentid);
+        $membership = ['groupid' => $groupid, 'userid' => (int) $appointment->studentid];
+        \groups_remove_member($groupid, $membership['userid']);
+        if (!$DB->record_exists('groups_members', $membership)) {
+            return;
+        }
+
+        // Core removes only a membership the current user may see; whoever cancelled the booking, this one goes with it.
+        $DB->delete_records('groups_members', $membership);
+        \cache_helper::invalidate_by_definition('core', 'user_group_groupings', [], [$membership['userid']]);
+        \core\event\group_member_removed::create([
+            'context' => \context_course::instance($scheduler->course),
+            'objectid' => $groupid,
+            'relateduserid' => $membership['userid'],
+        ])->trigger();
     }
 
     /**

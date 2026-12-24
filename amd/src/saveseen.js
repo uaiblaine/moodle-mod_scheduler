@@ -21,8 +21,31 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import Notification from 'core/notification';
+import {getString} from 'core/str';
+
 export const SELECTORS = {CHECKBOXES: 'table#slotmanager form.studentselectform input.studentselect'};
 export const MOD = {};
+
+/** Milliseconds to wait: longer than the server waits for the activity's booking lock (booking::LOCK_TIMEOUT). */
+export const TIMEOUT = 20000;
+
+/**
+ * Whether ajax.php stored the change. It answers "OK" as JSON; a refusal is an error object with the same HTTP status.
+ *
+ * @param {XMLHttpRequest} xhr The finished request.
+ * @returns {Boolean}
+ */
+export const isSaved = (xhr) => {
+    if (xhr.status < 200 || xhr.status >= 300) {
+        return false;
+    }
+    try {
+        return JSON.parse(xhr.responseText) === 'OK';
+    } catch (e) {
+        return false;
+    }
+};
 
 /**
  * Save the "seen" status.
@@ -30,67 +53,70 @@ export const MOD = {};
  * @param {Number} cmid the coursemodule id
  * @param {Number} appid the id of the relevant appointment
  * @param {Boolean} newseen Whether the student attended.
- * @param {HTMLElement} spinner The spinner shown while saving; removed when the server answers or the network fails.
+ * @param {HTMLElement} spinner The spinner shown while saving; removed however the request ends.
+ * @returns {Promise<String>} 'saved', 'refused' when nothing was stored, or 'unknown' when no answer says which.
  */
-export const saveStatus = (cmid, appid, newseen, spinner,) => {
+export const saveStatus = (cmid, appid, newseen, spinner) => new Promise((resolve) => {
     const url = M.cfg.wwwroot + '/mod/scheduler/ajax.php';
     const params = 'action=saveseen&id=' + cmid + '&appointmentid=' + appid + '&seen=' + newseen + '&sesskey=' + M.cfg.sesskey;
     const xhr = new XMLHttpRequest();
+    const finish = (result) => {
+        spinner.remove();
+        resolve(result);
+    };
 
-    // 5 seconds of timeout.
-    xhr.timeout = 5000;
+    xhr.timeout = TIMEOUT;
 
     xhr.onloadstart = () => {
         spinner.style.visibility = 'visible';
     };
 
-    xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-            setTimeout(() => {
-                spinner.style.visibility = 'hidden';
-                const parent = spinner.parentNode;
-                parent.removeChild(spinner);
+    xhr.onload = () => finish(isSaved(xhr) ? 'saved' : 'refused');
 
-            }, 250);
-        } else {
-            const msg = {
-                name: xhr.status + ' ' + xhr.statusText,
-                message: xhr.responseText
-            };
-            spinner.style.visibility = 'hidden';
-            const parent = spinner.parentNode;
-            parent.removeChild(spinner);
-            throw new Error(JSON.stringify(msg));
-        }
-    };
-
-    xhr.onerror = () => {
-        spinner.style.visibility = 'hidden';
-        const parent = spinner.parentNode;
-        parent.removeChild(spinner);
-        throw new Error('Network request failed');
-    };
+    // The request may have reached the server before the connection failed or the time ran out.
+    xhr.onerror = () => finish('unknown');
+    xhr.ontimeout = () => finish('unknown');
 
     xhr.open('POST', url, true);
     xhr.setRequestHeader('Content-type', 'application/x-www-form-urlencoded');
     xhr.send(params);
-};
+});
 
 /**
  * Save each "seen" checkbox of the slot table when it changes, showing a spinner beside it meanwhile.
+ *
+ * A box takes no second click while its change is being saved, so the last one stored is the last one made. It is not
+ * disabled for that, which would take the keyboard focus away from it.
  *
  * @param {Number} cmid The course module id.
  */
 export const init = (cmid) => {
     document.querySelectorAll(SELECTORS.CHECKBOXES).forEach(function(box) {
-        box.addEventListener('change', function() {
-            var div = document.createElement('div');
-            var span = document.createElement('span');
+        box.addEventListener('click', function(e) {
+            if (box.getAttribute('aria-disabled') === 'true') {
+                e.preventDefault();
+            }
+        });
+        box.addEventListener('change', async function() {
+            const newseen = box.checked;
+            const div = document.createElement('div');
             div.classList.add('spinner-border', 'spinner-border-sm');
-            span.classList.add('sr-only');
-            div.appendChild(span);
             box.closest('div').appendChild(div);
-            saveStatus(cmid, box.value, box.checked, div);
+
+            box.setAttribute('aria-disabled', 'true');
+            const result = await saveStatus(cmid, box.value, newseen, div);
+            box.removeAttribute('aria-disabled');
+
+            if (result === 'saved') {
+                return;
+            }
+            if (result === 'refused') {
+                box.checked = !newseen;
+            }
+            Notification.alert(
+                getString('seennotsaved', 'mod_scheduler'),
+                getString(result === 'refused' ? 'seennotsaved_desc' : 'seenunknown_desc', 'mod_scheduler')
+            );
         });
     });
 };

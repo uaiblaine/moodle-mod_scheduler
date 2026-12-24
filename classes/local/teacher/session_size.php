@@ -31,6 +31,30 @@ class session_size {
     const MAX_SLOTS = 1000;
 
     /**
+     * The calendar days of a date range, both ends included, in the user's timezone.
+     *
+     * Walked by date rather than by adding 24 hours, which skips or repeats a day where the clocks change.
+     *
+     * @param int $rangestart a time on the first day
+     * @param int $rangeend a time on the last day; 0 for the first day alone
+     * @return \Generator of arrays with int 'year', 'mon', 'mday' and 'wday' (0 for Sunday); none when the range ends
+     *         before it starts
+     */
+    public static function days(int $rangestart, int $rangeend): \Generator {
+        $first = usergetdate($rangestart);
+        $last = usergetdate($rangeend > 0 ? $rangeend : $rangestart);
+        $number = fn(array $date): int => $date['year'] * 10000 + $date['mon'] * 100 + $date['mday'];
+        // Noon exists on every day in every timezone.
+        for ($d = 0; true; $d++) {
+            $day = usergetdate(make_timestamp($first['year'], $first['mon'], $first['mday'] + $d, 12));
+            if ($number($day) > $number($last)) {
+                return;
+            }
+            yield $day;
+        }
+    }
+
+    /**
      * Count the slots a request would create, stopping once the limit is passed.
      *
      * Mirrors the loops of scheduler_action_doaddsession(): the days of the range that match the chosen weekdays,
@@ -62,10 +86,6 @@ class session_size {
             return $over;
         }
 
-        $fordays = 0;
-        if ($rangeend > 0) {
-            $fordays = ($rangeend - $rangestart) / DAYSECS;
-        }
         $weekdays = [
             0 => !empty($data->sunday),
             1 => !empty($data->monday),
@@ -78,11 +98,9 @@ class session_size {
         if (!in_array(true, $weekdays, true)) {
             return 0;
         }
-        $startfrom = $rangestart + ($starthour * 60 + $startminute) * 60;
 
         $count = 0;
-        for ($d = 0; $d <= $fordays; $d++) {
-            $eventdate = usergetdate($startfrom + ($d * DAYSECS));
+        foreach (self::days($rangestart, $rangeend) as $eventdate) {
             if (!$weekdays[$eventdate['wday']]) {
                 continue;
             }

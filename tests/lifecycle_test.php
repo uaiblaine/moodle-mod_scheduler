@@ -70,6 +70,8 @@ final class lifecycle_test extends \advanced_testcase {
     protected function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();
+        // The tests read group memberships through core, which shows those of a slot's group to who may see the group.
+        $this->setAdminUser();
 
         $gen = $this->getDataGenerator();
         $this->course = $gen->create_course();

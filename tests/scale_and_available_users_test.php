@@ -69,6 +69,7 @@ final class scale_and_available_users_test extends \advanced_testcase {
         $field->set_renderer($output);
         $slot = new model\slot($scheduler);
         $app = $slot->create_appointment();
+        $app->studentid = $gen->create_and_enrol($course, 'student')->id;
         $app->grade = 2;
         $this->assertSame('Fair & good', $field->get_value($slot, $app));
     }

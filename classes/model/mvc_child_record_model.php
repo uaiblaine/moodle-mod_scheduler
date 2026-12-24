@@ -73,4 +73,15 @@ abstract class mvc_child_record_model extends mvc_record_model
     protected function get_parent_id() {
         return $this->get_parent()->get_id();
     }
+
+    /**
+     * Whether saving this record would write anything; a child list saves only the children that answer true.
+     *
+     * True unless a subclass knows better: a record may hold children of its own that changed.
+     *
+     * @return bool
+     */
+    public function is_changed(): bool {
+        return true;
+    }
 }

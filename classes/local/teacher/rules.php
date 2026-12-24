@@ -48,6 +48,9 @@ class rules {
     /** @var array|null schedulable students, keyed by user id, once computed */
     protected $students = null;
 
+    /** @var array|null the students whose grade the gradebook hides from the user, as keys, once read */
+    protected $hiddengrades = null;
+
     /**
      * Rules of one user in one scheduler.
      *
@@ -584,6 +587,23 @@ class rules {
             return false;
         }
         return $this->permissions->teacher_can_see_slot($app->get_slot());
+    }
+
+    /**
+     * Whether a teacher-side list may print the grade of an appointment to the user: the rule of
+     * {@see scheduler::can_view_grade_of()}, for lists of many students, plus whoever may edit the grade, whose form
+     * shows it. The gradebook is read once for the whole activity.
+     *
+     * @param appointment $app
+     * @return bool
+     */
+    public function can_view_grade(appointment $app): bool {
+        if (!$this->scheduler->uses_grades()) {
+            return false;
+        }
+        $this->hiddengrades ??= $this->has('moodle/grade:viewhidden')
+            ? [] : array_flip($this->scheduler->get_students_with_hidden_grade());
+        return !array_key_exists((int) $app->studentid, $this->hiddengrades) || $this->permissions->can_edit_grade($app);
     }
 
     /**

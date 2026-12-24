@@ -50,6 +50,18 @@ class restore_scheduler_activity_task extends restore_activity_task
     }
 
     /**
+     * Once core has restored the calendar events, write those of the slots again.
+     *
+     * Core gives an event back with the type it had, which names the slot of the backup, and takes the events of several
+     * students in one slot for the same event, restoring only the first.
+     */
+    public function after_restore() {
+        if ($this->get_activityid()) {
+            \mod_scheduler\model\scheduler::load_by_id($this->get_activityid())->rebuild_calendar();
+        }
+    }
+
+    /**
      * Define the contents in the activity that must be
      * processed by the link decoder
      *

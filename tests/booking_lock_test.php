@@ -686,7 +686,6 @@ final class booking_lock_test extends \advanced_testcase {
             'appointmentforms.php',
             'classes/local/booking.php',
             'classes/model/appointment.php',
-            'classes/model/scheduler.php',
             'classes/model/slot.php',
             'lib.php',
             'renderable.php',

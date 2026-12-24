@@ -33,9 +33,9 @@ require_once(dirname(__FILE__) . '/customlib.php');
 /**
  * Will delete calendar events for a given scheduler slot, and not complain if the record does not exist.
  *
- * Same event types as {@see \mod_scheduler\model\slot::clear_calendar()}, which the slot model uses.
+ * Same events as {@see \mod_scheduler\model\slot::clear_calendar()}, which the slot model uses.
  *
- * @param object $slot the slot record; only its id is read
+ * @param object $slot the slot record; only its id and schedulerid are read
  * @uses $DB
  * @return bool always true: delete_records() throws a dml_exception on failure
  */
@@ -45,8 +45,9 @@ function scheduler_delete_calendar_events($slot) {
     $teachereventtype = "SSsup:{$slot->id}";
     $studenteventtype = "SSstu:{$slot->id}";
 
-    $teacherdeletionsuccess = $DB->delete_records('event', ['eventtype' => $teachereventtype]);
-    $studentdeletionsuccess = $DB->delete_records('event', ['eventtype' => $studenteventtype]);
+    $conditions = ['modulename' => 'scheduler', 'instance' => $slot->schedulerid];
+    $teacherdeletionsuccess = $DB->delete_records('event', $conditions + ['eventtype' => $teachereventtype]);
+    $studentdeletionsuccess = $DB->delete_records('event', $conditions + ['eventtype' => $studenteventtype]);
 
     return ($teacherdeletionsuccess && $studentdeletionsuccess);
 }
@@ -369,6 +370,8 @@ function scheduler_create_coursegroup($slot) {
     global $DB, $CFG;
 
     require_once($CFG->dirroot . '/group/lib.php');
+    // The visibility constants; a restore calls this without it.
+    require_once($CFG->dirroot . '/mod/scheduler/lib.php');
 
     $factory = \core\lock\lock_config::get_lock_factory('mod_scheduler');
     $lock = $factory->get_lock('mod_scheduler_coursegroup_' . $slot->id, 10);
@@ -385,8 +388,10 @@ function scheduler_create_coursegroup($slot) {
             $slot->coursegroupid = $groupid;
             return $groupid;
         }
-        // Create group if it does not yet exist.
+        // Create group if it does not yet exist, seen by whom the slot shows its members to.
+        $slotvisibility = (int) $DB->get_field('scheduler_slots', 'visibility', ['id' => $slot->id], MUST_EXIST);
         $group = new stdClass();
+        $group->visibility = \mod_scheduler\course_group_helper::group_visibility($slotvisibility);
         $group->courseid = $scheduler->course;
         $group->name = scheduler_create_coursegroupname($scheduler->name, $slot->starttime, $slot->id);
         $group->idnumber = \mod_scheduler\course_group_helper::generated_idnumber((int) $scheduler->course, (int) $slot->id);
