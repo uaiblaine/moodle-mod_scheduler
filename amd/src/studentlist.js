@@ -29,7 +29,7 @@ export const CSS = {
 };
 
 /**
- * Show or hide the list and update the toggle's aria-expanded and icon.
+ * Show or hide the list and update the toggle's aria-expanded, which styles.css reads to pick the toggle's icon.
  *
  * @param {String} id Id of the toggle button.
  * @param {Boolean} expanded Whether to show the list.
@@ -40,21 +40,14 @@ export const setState = (id, expanded) => {
     if (!toggle || !content) {
         return;
     }
-    const image = toggle.querySelector('img');
     if (expanded) {
         content.classList.remove(CSS.COLLAPSED);
         content.classList.add(CSS.EXPANDED);
         toggle.setAttribute('aria-expanded', 'true');
-        if (image) {
-            image.src = M.util.image_url('t/expanded');
-        }
     } else {
         content.classList.remove(CSS.EXPANDED);
         content.classList.add(CSS.COLLAPSED);
         toggle.setAttribute('aria-expanded', 'false');
-        if (image) {
-            image.src = M.util.image_url('t/collapsed');
-        }
     }
 };
 

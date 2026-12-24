@@ -61,6 +61,27 @@ function scheduler_book_slot($scheduler, $slotid, $userid, $groupid, $mform, $fo
     redirect($returnurl);
 }
 
+/**
+ * Cancels the student's own booking of a slot, or their group's, then redirects to $returnurl. Does not return.
+ *
+ * Says so when there was nothing to cancel: the booking was made for another group or person, or another request had
+ * cancelled it already.
+ *
+ * @param \mod_scheduler\model\scheduler $scheduler
+ * @param int $slotid
+ * @param int $userid
+ * @param int $groupid the group whose booking is cancelled, or 0 for the student's own
+ * @param moodle_url $returnurl
+ * @throws moodle_exception see {@see \mod_scheduler\local\booking::cancel()}
+ */
+function scheduler_cancel_booking($scheduler, int $slotid, int $userid, int $groupid, moodle_url $returnurl) {
+    if (!\mod_scheduler\local\booking::cancel($scheduler, $slotid, $userid, $groupid)) {
+        \core\notification::info(get_string('nothingcancelled', 'scheduler'));
+    }
+
+    redirect($returnurl);
+}
+
 $returnurlparas = ['id' => $cm->id];
 if ($scheduler->is_group_scheduling_enabled()) {
     $returnurlparas['appointgroup'] = $appointgroup;
@@ -202,7 +223,5 @@ if ($action == 'cancelbooking') {
     permissions_manager::require_holds('mod/scheduler:appoint', $context, (int) $USER->id);
 
     $slotid = required_param('slotid', PARAM_INT);
-    \mod_scheduler\local\booking::cancel($scheduler, $slotid, (int) $USER->id, (int) $appointgroup);
-
-    redirect($returnurl);
+    scheduler_cancel_booking($scheduler, $slotid, (int) $USER->id, (int) $appointgroup, $returnurl);
 }

@@ -152,7 +152,7 @@ class mod_scheduler_generator extends testing_module_generator
             $app = $slot->create_appointment();
             $app->studentid = $data['studentid'];
             $app->seen = isset($data['seen']) ? $data['seen'] : 0;
-            $app->grade = isset($data['grade']) ? $data['grade'] : -1;
+            $app->grade = isset($data['grade']) ? $data['grade'] : null;
         }
 
         $slot->save();

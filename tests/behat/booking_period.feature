@@ -44,6 +44,22 @@ Feature: Restrict the booking period for students to a booking period configured
     And "slotbookertable" "table" should exist
     And "Book slot" "button" should exist
 
+  Scenario: A student still sees their own appointment once the booking period has ended
+    Given the following "activities" exist:
+      | activity  | name             | course | idnumber   | bookingstart    | bookingend      |
+      | scheduler | Test scheduler A | C1     | schedulerA | ##now -8 days## | ##now -1 days## |
+    And the following "mod_scheduler > slots" exist:
+      | scheduler  | starttime        | duration | teacher   | location  | student  |
+      | schedulerA | ##now +2 days##  | 45       | teacher1  | My office | student1 |
+      | schedulerA | ##now +3 days##  | 45       | teacher1  | Free room |          |
+    When I am on the "schedulerA" Activity page logged in as "student1"
+    Then I should see "The booking period ended on"
+    And I should see "Upcoming slots"
+    And I should see "My office"
+    And I should not see "Free room"
+    And "Cancel booking" "button" should not exist
+    And "Book slot" "button" should not exist
+
   Scenario: Booking period has already ended
     Given the following "activities" exist:
       | activity  | name             | course | idnumber   | bookingstart    | bookingend      |

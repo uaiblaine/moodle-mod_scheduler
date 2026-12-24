@@ -1,0 +1,2 @@
+# A group needs a place for the members already booked.
+s~        \$userstobook \= array_diff\(\$userstobook\, \$existingstudents\)\;\n        if \(\!\$userstobook\) \{~        \$needed = count(\$userstobook);\n        \$userstobook = array_diff(\$userstobook, \$existingstudents);\n        if (\$slot->count_remaining_appointments() >= 0 && \$slot->count_remaining_appointments() < \$needed) {\n            return [get_string('notenoughplaces', 'scheduler'), \$slot, []];\n        }\n        if (!\$userstobook) {~s;

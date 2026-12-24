@@ -307,10 +307,22 @@ class slot extends mvc_child_record_model
             return;
         }
 
-        $DB->delete_records('event', ['eventtype' => $this->get_student_eventtype(), 'userid' => $studentid]);
-        if ($DB->record_exists('event', ['eventtype' => $this->get_teacher_eventtype()])) {
-            $this->update_calendar([$studentid]);
+        $DB->delete_records('event', $this->event_conditions($this->get_student_eventtype()) + ['userid' => $studentid]);
+        if ($DB->record_exists('event', $this->event_conditions($this->get_teacher_eventtype()))) {
+            $this->update_calendar([$studentid], [$studentid]);
         }
+    }
+
+    /**
+     * Write the calendar events of students just booked, and the teacher's event with them.
+     *
+     * The other students' events are left alone: a booking says nothing new to them, and it is made while the activity's
+     * booking lock is held.
+     *
+     * @param int[] $studentids
+     */
+    public function add_students_to_calendar(array $studentids): void {
+        $this->update_calendar([], $studentids);
     }
 
 
@@ -340,23 +352,50 @@ class slot extends mvc_child_record_model
     }
 
     /**
+     * The conditions that find this slot's events of one type.
+     *
+     * The activity is one of them: core restores an activity's events with the type they had, so another activity may
+     * hold events that carry this slot's id.
+     *
+     * @param string $eventtype
+     * @return array
+     */
+    private function event_conditions(string $eventtype): array {
+        return ['modulename' => 'scheduler', 'instance' => $this->get_parent_id(), 'eventtype' => $eventtype];
+    }
+
+    /**
      * Remove all calendar events related to this slot from the DB
      *
      * @uses $DB
      */
     private function clear_calendar() {
         global $DB;
-        $DB->delete_records('event', ['eventtype' => $this->get_teacher_eventtype()]);
-        $DB->delete_records('event', ['eventtype' => $this->get_student_eventtype()]);
+        $DB->delete_records('event', $this->event_conditions($this->get_teacher_eventtype()));
+        $DB->delete_records('event', $this->event_conditions($this->get_student_eventtype()));
+    }
+
+    /**
+     * Write this slot's calendar events again from its bookings, whatever is stored now; a slot without a booking or
+     * whose teacher no longer exists is left with none.
+     */
+    public function rebuild_calendar(): void {
+        global $DB;
+
+        $this->clear_calendar();
+        if ($this->get_appointment_count() > 0 && $DB->record_exists('user', ['id' => $this->teacherid])) {
+            $this->update_calendar();
+        }
     }
 
     /**
      * Update calendar events related to this slot
      *
      * @param int[] $excludedstudentids students whose appointment was deleted but may still be in the loaded list
+     * @param int[]|null $onlystudentids write the events of these students and the teacher's only; null for everybody's
      * @uses $DB
      */
-    private function update_calendar(array $excludedstudentids = []) {
+    private function update_calendar(array $excludedstudentids = [], ?array $onlystudentids = null) {
 
         global $DB;
 
@@ -410,7 +449,7 @@ class slot extends mvc_child_record_model
             fullname($teacher);
         $studentevent->name = shorten_text($studenteventname, 200);
 
-        $this->update_calendar_events($this->get_student_eventtype(), $studentids, $studentevent);
+        $this->update_calendar_events($this->get_student_eventtype(), $studentids, $studentevent, $onlystudentids);
 
         // Update teacher events.
 
@@ -435,20 +474,26 @@ class slot extends mvc_child_record_model
     /**
      * Update a certain type of calendar events related to this slot.
      *
-     * Updates or creates an event for each user in $userids and deletes the events of any other user.
+     * Updates or creates an event for each user in $userids and deletes the events of any other user. An event that
+     * already says the same is not written.
      *
      * @param string $eventtype
      * @param array $userids users to assign to the event
      * @param \stdClass $eventdata details of the event
+     * @param int[]|null $onlyuserids leave the events of everybody else alone; null for no restriction
      */
-    private function update_calendar_events($eventtype, array $userids, \stdClass $eventdata) {
+    private function update_calendar_events($eventtype, array $userids, \stdClass $eventdata, ?array $onlyuserids = null) {
 
         global $CFG, $DB;
         require_once($CFG->dirroot . '/calendar/lib.php');
 
         $eventdata->eventtype = $eventtype;
 
-        $existingevents = $DB->get_records('event', ['modulename' => 'scheduler', 'eventtype' => $eventtype]);
+        $existingevents = $DB->get_records('event', $this->event_conditions($eventtype));
+        if ($onlyuserids !== null) {
+            $userids = array_intersect($userids, $onlyuserids);
+            $existingevents = array_filter($existingevents, fn($event) => in_array($event->userid, $onlyuserids));
+        }
         $handledevents = [];
         $handledusers = [];
 
@@ -456,8 +501,10 @@ class slot extends mvc_child_record_model
         foreach ($existingevents as $eventid => $existingdata) {
             if (in_array($existingdata->userid, $userids)) {
                 $eventdata->userid = $existingdata->userid;
-                $calendarevent = \calendar_event::load($existingdata);
-                $calendarevent->update($eventdata, false);
+                if (array_diff_assoc(array_map('strval', (array) $eventdata), array_map('strval', (array) $existingdata))) {
+                    $calendarevent = \calendar_event::load($existingdata);
+                    $calendarevent->update($eventdata, false);
+                }
                 $handledevents[] = $eventid;
                 $handledusers[] = $existingdata->userid;
             }

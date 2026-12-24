@@ -131,7 +131,6 @@ class booking {
         // Full slots pass here, so that a place taken since the page was built gets the message below.
         self::require_slot_bookable($scheduler, $slot, $userid);
 
-        $requiredcapacity = 1;
         $userstobook = [$userid];
         if ($groupid > 0) {
             if (!$scheduler->is_group_scheduling_enabled()) {
@@ -143,9 +142,7 @@ class booking {
                 throw new \moodle_exception('nopermissions', 'error', '', get_string('bookaslot', 'scheduler'));
             }
 
-            $groupmembers = $scheduler->get_available_students($groupid);
-            $requiredcapacity = count($groupmembers);
-            $userstobook = array_keys($groupmembers);
+            $userstobook = array_keys($scheduler->get_available_students($groupid));
         } else if ($groupid == 0) {
             if (!$scheduler->is_individual_scheduling_enabled()) {
                 throw new \moodle_exception('error');
@@ -177,11 +174,14 @@ class booking {
         }
 
         $userstobook = array_diff($userstobook, $existingstudents);
+        if (!$userstobook) {
+            return [get_string('groupalreadyinslot', 'scheduler'), $slot, []];
+        }
 
         $remaining = $slot->count_remaining_appointments();
-        // Too few places left; -1 means the slot has no limit.
-        if ($remaining >= 0 && $remaining < $requiredcapacity) {
-            $key = $requiredcapacity > 1 ? 'notenoughplaces' : 'slot_is_just_in_use';
+        // Too few places left for those still to book; -1 means the slot has no limit.
+        if ($remaining >= 0 && $remaining < count($userstobook)) {
+            $key = $groupid > 0 ? 'notenoughplaces' : 'slot_is_just_in_use';
             return [get_string($key, 'scheduler'), $slot, []];
         }
 
@@ -204,7 +204,7 @@ class booking {
                 $booked[] = $appointment;
             }
 
-            $slot->save();
+            $slot->add_students_to_calendar($userstobook);
             $transaction->allow_commit();
         } catch (\Throwable $e) {
             $transaction->rollback($e);
@@ -297,10 +297,7 @@ class booking {
         } else {
             $appointment = $slot->get_student_appointment($userid);
 
-            if (
-                    $appointment
-                    && in_array((int) $appointment->bookinggroupid, [-1, 0], true)
-            ) {
+            if ($appointment && self::is_booked_for($scheduler, $appointment, 0)) {
                 $appointmentstocancel[] = $appointment;
             }
         }
@@ -321,6 +318,28 @@ class booking {
         }
 
         return [$slot, $cancelled];
+    }
+
+    /**
+     * Whether a student's own booking was made for the group they chose on the page, or for themselves: what
+     * {@see cancel()} cancels, and what the page offers "Cancel booking" for.
+     *
+     * A booking from before groups were recorded (-1) counts as both. With group booking turned off nobody can choose a
+     * group any more, so each student cancels their own appointment of a group's booking; while the appointment of one
+     * member stays, the group still counts as booked ({@see scheduler::has_slots_booked_for_group()}).
+     *
+     * @param scheduler $scheduler
+     * @param \mod_scheduler\model\appointment $appointment the student's own appointment
+     * @param int $groupid a group of the student, or 0 for the student alone
+     * @return bool
+     */
+    public static function is_booked_for(
+        scheduler $scheduler,
+        \mod_scheduler\model\appointment $appointment,
+        int $groupid
+    ): bool {
+        $bookinggroupid = (int) $appointment->bookinggroupid;
+        return $bookinggroupid === $groupid || $bookinggroupid === -1 || !$scheduler->is_group_scheduling_enabled();
     }
 
     /**
@@ -432,6 +451,49 @@ class booking {
         }
 
         return $lock;
+    }
+
+    /**
+     * Tell students that the teacher cancelled their appointments, when the activity sends notifications.
+     *
+     * Only an appointment still ahead and not attended is worth a message, so clearing a finished term mails nobody, and
+     * only a student who still takes part in the course gets one. Called after the lock is released, with a slot read
+     * before the appointments went: the message names the date, the time and the place the student knew.
+     *
+     * @param scheduler $scheduler
+     * @param slot $slot
+     * @param \stdClass[] $appointments data of the appointments removed
+     */
+    public static function notify_students_of_removal(scheduler $scheduler, slot $slot, array $appointments): void {
+        global $CFG, $DB;
+
+        $appointments = array_filter($appointments, fn($appointment) => !$appointment->attended);
+        if (!$scheduler->allownotifications || !$appointments || $slot->starttime <= time()) {
+            return;
+        }
+
+        require_once($CFG->dirroot . '/mod/scheduler/mailtemplatelib.php');
+
+        $teacher = $DB->get_record('user', ['id' => $slot->teacherid]);
+        if (!$teacher) {
+            return;
+        }
+        foreach ($appointments as $appointment) {
+            $student = $DB->get_record('user', ['id' => $appointment->studentid, 'deleted' => 0]);
+            if (!$student || !is_enrolled($scheduler->get_context(), $student, '', true)) {
+                continue;
+            }
+            \scheduler_messenger::send_slot_notification(
+                $slot,
+                'bookingnotification',
+                'teachercancelled',
+                $teacher,
+                $student,
+                $teacher,
+                $student,
+                $scheduler->get_courserec()
+            );
+        }
     }
 
     /**

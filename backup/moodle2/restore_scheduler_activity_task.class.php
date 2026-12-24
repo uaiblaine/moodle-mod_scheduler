@@ -34,6 +34,16 @@ require_once($CFG->dirroot . '/mod/scheduler/backup/moodle2/restore_scheduler_st
  */
 class restore_scheduler_activity_task extends restore_activity_task
 {
+    /** @var bool Whether the restored gradebook counts a grade the restore of the appointments cleared. */
+    protected $gradebookoutdated = false;
+
+    /**
+     * Have the gradebook of the activity computed again once core has restored it.
+     */
+    public function recompute_gradebook(): void {
+        $this->gradebookoutdated = true;
+    }
+
     /**
      * Define (add) particular settings this activity can have
      */
@@ -47,6 +57,35 @@ class restore_scheduler_activity_task extends restore_activity_task
     protected function define_my_steps() {
         // Scheduler has only one structure step.
         $this->add_step(new restore_scheduler_activity_structure_step('scheduler_structure', 'scheduler.xml'));
+    }
+
+    /**
+     * Once core has restored the calendar events, the groups and the gradebook, correct those of the slots.
+     *
+     * Core gives an event back with the type it had, which names the slot of the backup, and takes the events of several
+     * students in one slot for the same event, restoring only the first.
+     *
+     * Core gives a group back with the visibility it had, and a backup made before 2026122400 has the groups of anonymous
+     * slots open to the whole course. It does not count the hidden groups of the course again either: while it remembers
+     * that there are none, it shows the members of every group.
+     *
+     * Core gives the gradebook back as it was in the backup, with the means that counted a -1 the restore has cleared.
+     */
+    public function after_restore() {
+        global $CFG;
+
+        if ($this->get_activityid()) {
+            $scheduler = \mod_scheduler\model\scheduler::load_by_id($this->get_activityid());
+            $scheduler->rebuild_calendar();
+
+            // The visibility constants and the grade functions.
+            require_once($CFG->dirroot . '/mod/scheduler/lib.php');
+            if ($this->gradebookoutdated) {
+                scheduler_update_grades($scheduler->get_data());
+            }
+            \mod_scheduler\local\repair::close_anonymous_groups((int) $this->get_activityid(), (int) $this->get_courseid());
+            \core_group\visibility::update_hiddengroups_cache((int) $this->get_courseid());
+        }
     }
 
     /**

@@ -290,14 +290,23 @@ Files: the slot notes, the appointment notes and the files students upload with 
 are kept in the activity's file areas. Grades go to the gradebook, events to the calendar. The
 task "Purge unused slots" (every five minutes) deletes every past slot that nobody booked, in
 every Scheduler of the site, with its notes, calendar events and generated course group; the
-task "Send reminders" emails students before their appointment.
+task "Send reminders" emails students before their appointment, while the course and the activity are
+visible to them.
 
 Course groups: when "Create course groups automatically" is set, the activity creates a course group per slot
 or booking and adds the booked students; removing a booking removes the member, and deleting a
 slot deletes its group unless another slot still uses it. A generated group carries the id number
 `mod_scheduler_slot_<slot id>`; clearing or changing that id number hands the group to the
 teacher, and the activity no longer changes or deletes it. Groups the activity did not generate
-are never changed. Files students upload with a booking
+are never changed. A group tells who booked its slot, so its visibility follows the "Member visibility"
+of the slot: the whole course sees the group of a "Visible" slot, the booked students that of a slot
+"Only visible to slot members" (the default), and each student only their own membership of an
+"Anonymous" one, which Moodle does not let other activities use in their group mode. Teachers see
+every group.
+
+Notifications: when they are on, the teacher is told of bookings and cancellations, and a student is
+told when the teacher cancels an appointment, removes them in the slot form or deletes the slot, unless
+the appointment is past or marked as seen. Files students upload with a booking
 are always downloaded, never shown in the browser.
 
 The privacy provider exports and deletes the appointments, the slots a user teaches and the

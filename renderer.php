@@ -556,7 +556,7 @@ class mod_scheduler_renderer extends plugin_renderer_base
                 $gradedata = '';
                 if ($slot->otherstudents) {
                     $gradedata = $this->render($slot->otherstudents);
-                } else if ($slottable->showgrades) {
+                } else if ($slot->showgrade) {
                     $gradedata = $this->format_grade($slottable->scheduler, $slot->grade);
                 }
 
@@ -592,6 +592,10 @@ class mod_scheduler_renderer extends plugin_renderer_base
                     $actions .= $this->render($button);
                 }
 
+                if ($slot->cancelnote !== '') {
+                    $actions .= html_writer::div($slot->cancelnote, 'small');
+                }
+
                 $rowdata[] = $actions;
             }
 
@@ -616,23 +620,19 @@ class mod_scheduler_renderer extends plugin_renderer_base
         if ($studentlist->expandable && count($studentlist->students) > 0) {
             $this->page->requires->js_call_amd('mod_scheduler/studentlist', 'init', [$toggleid, (bool) $studentlist->expanded]);
             $alttext = get_string('showparticipants', 'scheduler');
-            $toggleicon = $studentlist->expanded
-                    ? 't/expanded'
-                    : 't/collapsed';
-            $icon = $this->output->pix_icon(
-                $toggleicon,
-                $alttext,
-                'moodle'
-            );
+            // Both icons are here, and styles.css shows the one of the button's aria-expanded; the button itself is named.
+            $icons = html_writer::span($this->output->pix_icon('t/collapsed', '', 'moodle'), 'studentlist-collapsedicon');
+            $icons .= html_writer::span($this->output->pix_icon('t/expanded', '', 'moodle'), 'studentlist-expandedicon');
             $o .= html_writer::tag(
                 'button',
-                $icon,
+                $icons,
                 [
                             'id' => $toggleid,
                             'type' => 'button',
                             'class' => 'studentlist-togglebutton btn btn-link p-0',
                             'aria-expanded' => $studentlist->expanded ? 'true' : 'false',
                             'aria-controls' => 'list' . $toggleid,
+                            'aria-label' => $alttext,
                             'title' => $alttext,
                     ]
             );
@@ -659,11 +659,15 @@ class mod_scheduler_renderer extends plugin_renderer_base
                             $student->entryid,
                             $student->checked,
                             '',
-                            ['class' => 'studentselect form-check-input align-middle mt-0']
+                            [
+                                'class' => 'studentselect form-check-input align-middle mt-0',
+                                'aria-label' => get_string('seenstudent', 'scheduler', fullname($student->user)),
+                            ]
                         );
                     } else {
                         $img = $student->checked ? 'ticked' : 'unticked';
-                        $checkbox = $this->render(new pix_icon($img, '', 'scheduler', ['class' => 'statictickbox']));
+                        $alttext = get_string($student->checked ? 'seen' : 'notseen', 'scheduler');
+                        $checkbox = $this->render(new pix_icon($img, $alttext, 'scheduler', ['class' => 'statictickbox']));
                     }
                 }
 
@@ -914,12 +918,17 @@ class mod_scheduler_renderer extends plugin_renderer_base
         foreach ($slotman->slots as $slot) {
             $rowdata = [];
 
+            $slotname = self::slotdatetime($slot->starttime, ($slot->endtime - $slot->starttime) / MINSECS);
+            $slotname->teacher = fullname($slot->teacher);
             $selectbox = html_writer::checkbox(
                 'selectedslot[]',
                 $slot->slotid,
                 false,
                 '',
-                ['class' => 'slotselect form-check-input mt-0']
+                [
+                    'class' => 'slotselect form-check-input mt-0',
+                    'aria-label' => get_string('selectslot', 'scheduler', $slotname),
+                ]
             );
             $rowdata[] = $slot->editable ? $selectbox : '';
 

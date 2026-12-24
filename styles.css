@@ -1,9 +1,10 @@
+/* Colours follow the theme and its colour mode; the fallbacks are for a theme without Bootstrap's custom properties. */
 .path-mod-scheduler .timelabel {
-    color: #808080;
+    color: var(--bs-secondary-color, #595959);
 }
 
 .path-mod-scheduler .attended {
-    color: green;
+    color: var(--bs-success-text-emphasis, green);
 }
 
 .path-mod-scheduler div.otherstudent.highlight {
@@ -11,16 +12,18 @@
 }
 
 .path-mod-scheduler div.slotnotes {
-    background-color: #e8e9ee;
-    border: solid 1px #a7abbe;
+    background-color: var(--bs-tertiary-bg, #e8e9ee);
+    color: var(--bs-body-color, #1d2125);
+    border: solid 1px var(--bs-border-color, #a7abbe);
     font-size: 0.9em;
     padding: 2px;
     margin: 1px;
 }
 
 div .path-mod-scheduler .appointmentnote {
-    background-color: #e7efe7;
-    border: solid 1px #a0c5a4;
+    background-color: var(--bs-success-bg-subtle, #e7efe7);
+    color: var(--bs-body-color, #1d2125);
+    border: solid 1px var(--bs-success-border-subtle, #a0c5a4);
     font-size: 0.9em;
     padding: 2px;
     margin: 1px;
@@ -54,11 +57,17 @@ div .path-mod-scheduler .appointmentnote {
     display: none;
 }
 
+.path-mod-scheduler .studentlist-togglebutton[aria-expanded="true"] .studentlist-collapsedicon,
+.path-mod-scheduler .studentlist-togglebutton[aria-expanded="false"] .studentlist-expandedicon {
+    display: none;
+}
+
 .path-mod-scheduler div.commandbar {
     width: 100%;
     margin-left: auto;
     margin-right: auto;
-    background-color: #eee;
+    background-color: var(--bs-tertiary-bg, #eee);
+    color: var(--bs-body-color, #1d2125);
     padding: 0.5em;
     box-sizing: border-box;
     -moz-box-sizing: border-box;
@@ -124,7 +133,8 @@ body.path-mod-scheduler.jsenabled  input.studentselectsubmit {
 .path-mod-scheduler .maildisplay {
     margin-left: auto;
     margin-right: auto;
-    background: #eee;
+    background: var(--bs-tertiary-bg, #eee);
+    color: var(--bs-body-color, #1d2125);
     text-align: center;
 }
 
@@ -157,13 +167,15 @@ body.path-mod-scheduler.jsenabled  input.studentselectsubmit {
 }
 
 .path-mod-scheduler div.actionmessage.success {
-    background-color: #96fca6;
-    border-color: #14fa34;
+    background-color: var(--bs-success-bg-subtle, #96fca6);
+    color: var(--bs-body-color, #1d2125);
+    border-color: var(--bs-success-border-subtle, #14fa34);
 }
 
 .path-mod-scheduler div.actionmessage.error {
-    background-color: #ffb2b8;
-    border-color: #f40000;
+    background-color: var(--bs-danger-bg-subtle, #ffb2b8);
+    color: var(--bs-body-color, #1d2125);
+    border-color: var(--bs-danger-border-subtle, #f40000);
 }
 
 .path-mod-scheduler div.totalgrade {

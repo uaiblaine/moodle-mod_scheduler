@@ -178,6 +178,19 @@ class behat_mod_scheduler extends behat_base
     }
 
     /**
+     * Deletes the appointments of a student behind the open page, as another request would.
+     *
+     * @Given /^the bookings of "([^"]*)" in all schedulers are deleted elsewhere$/
+     *
+     * @param string $username
+     */
+    public function the_bookings_in_all_schedulers_are_deleted_elsewhere(string $username) {
+        global $DB;
+
+        $DB->delete_records('scheduler_appointment', ['studentid' => $this->get_user_id_by_identifier($username)]);
+    }
+
+    /**
      * Select item from the nth autocomplete list.
      *
      * @Given /^I click on "([^"]*)" item in autocomplete list number (\d+)$/
@@ -192,6 +205,7 @@ class behat_mod_scheduler extends behat_base
 
         $xpathtarget = "(//descendant::ul[@class='form-autocomplete-suggestions'][$listnumber]//"
                        . "*[contains(concat('|', string(.), '|'),'|$item|')])";
-        $this->execute('behat_general::i_click_on', [$xpathtarget, 'xpath_element']);
+        // A suggestion at the foot of the page lies under the form's sticky buttons, which would take a click of the mouse.
+        $this->execute_js_on_node($this->find('xpath', $xpathtarget), '{{ELEMENT}}.click()');
     }
 }

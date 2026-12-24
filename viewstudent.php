@@ -148,7 +148,8 @@ if ($subpage == 'thisappointment') {
         $table->showeditlink = true;
 
         foreach ($rules->visible_slot_appointments($slot) as $otherappointment) {
-            $table->add_slot($otherappointment->get_slot(), $otherappointment, null, false);
+            $showgrade = $rules->can_view_grade($otherappointment);
+            $table->add_slot($otherappointment->get_slot(), $otherappointment, null, false, false, false, true, $showgrade);
         }
 
         echo $output->render($table);

@@ -30,7 +30,7 @@ defined('MOODLE_INTERNAL') || die();
  */
 
 $plugin->component = 'mod_scheduler'; // Full name of the plugin (used for diagnostics).
-$plugin->version   = 2026121000;      // The current module version (Date: YYYYMMDDXX).
+$plugin->version   = 2026122400;      // The current module version (Date: YYYYMMDDXX).
 $plugin->release   = 'v5.2-r3';
 $plugin->requires  = 2026100500;      // Requires Moodle 5.3.
 $plugin->supported = [503, 503];

@@ -49,7 +49,8 @@ class send_reminders extends \core\task\scheduled_task
     /**
      * Send the reminders that are due for slots that have not started yet, once per slot.
      *
-     * Activities being deleted are skipped. Each slot is marked as sent before its messages go out, by writing
+     * A course or activity that is hidden or being deleted is skipped, and its reminders stay due; a student the
+     * activity's restrictions keep out gets none. Each slot is marked as sent before its messages go out, by writing
      * only its reminder date, so a concurrent edit of the slot is kept, and a reminder is sent at most once.
      * A slot or a student that fails is reported and the run goes on with the next one.
      */
@@ -59,12 +60,17 @@ class send_reminders extends \core\task\scheduled_task
 
         $date = make_timestamp(date('Y'), date('m'), date('d'), date('H'), date('i'));
 
-        // Find relevant slots in all schedulers whose course module is not being deleted.
+        // Find relevant slots in all schedulers that students can open. An activity available but not shown on the course
+        // page is one of them (cm.visibleoncoursepage). Decided here, before a slot is marked as sent.
         $sql = "SELECT s.id, s.schedulerid, s.teacherid
                   FROM {scheduler_slots} s
                   JOIN {course_modules} cm ON cm.instance = s.schedulerid AND cm.module = :moduleid
+                  JOIN {course} c ON c.id = cm.course
                  WHERE s.emaildate > 0 AND s.emaildate <= :emaildate AND s.starttime > :starttime
                        AND cm.deletioninprogress = 0
+                       AND cm.visible = 1
+                       AND COALESCE(c.deletioninprogress, 0) = 0
+                       AND c.visible = 1
               ORDER BY s.starttime, s.id";
         $params = [
             'moduleid' => $DB->get_field('modules', 'id', ['name' => 'scheduler'], MUST_EXIST),
@@ -83,9 +89,19 @@ class send_reminders extends \core\task\scheduled_task
                 $slotm = $scheduler->get_slot($slot->id);
                 $course = $scheduler->get_courserec();
                 $context = $scheduler->get_context();
+                $appointments = $slotm->get_appointments();
+                $students = [];
+                foreach ($appointments as $appointment) {
+                    $students[(int) $appointment->studentid] = (object) ['id' => (int) $appointment->studentid];
+                }
+                $info = new \core_availability\info_module(get_fast_modinfo($course)->get_cm($scheduler->cmid));
+                $admitted = $info->filter_user_list($students);
 
                 // Send reminder to all students in the slot; one that fails does not keep it from the others.
-                foreach ($slotm->get_appointments() as $appointment) {
+                foreach ($appointments as $appointment) {
+                    if (!array_key_exists((int) $appointment->studentid, $admitted)) {
+                        continue;
+                    }
                     try {
                         $student = \core_user::get_user($appointment->studentid, '*', MUST_EXIST);
                         // A student whose enrolment is suspended or has ended no longer takes part in the course.

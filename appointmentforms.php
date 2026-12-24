@@ -227,15 +227,19 @@ class scheduler_editappointment_form extends moodleform
      *
      * Each field is written only when the user may edit it on this appointment, whatever the form data carries:
      * a frozen or static field never reaches the record. "Distribute" copies to the slot's other appointments only
-     * the fields the user may edit there too.
+     * the fields the user may edit there too. The appointment is read again under the booking lock, so what the student
+     * or another teacher saved since the form was opened, in a field this form does not write, stays.
      *
      * @param stdClass $formdata data extracted from form
      * @param appointment $appointment appointment to update
+     * @throws dml_missing_record_exception when the appointment was deleted meanwhile
      */
     public function save_appointment_data(stdClass $formdata, appointment $appointment) {
         // The attended flag and the distribution to other appointments are written under the booking lock.
-        \mod_scheduler\local\booking::with_lock($appointment->get_scheduler(), function () use ($formdata, $appointment) {
-            $this->save_appointment_data_locked($formdata, $appointment);
+        $scheduler = $appointment->get_scheduler();
+        \mod_scheduler\local\booking::with_lock($scheduler, function () use ($formdata, $scheduler, $appointment) {
+            [, $current] = $scheduler->get_slot_appointment($appointment->id);
+            $this->save_appointment_data_locked($formdata, $current);
         });
     }
 
@@ -257,7 +261,8 @@ class scheduler_editappointment_form extends moodleform
         }
 
         if ($scheduler->uses_grades() && isset($formdata->grade) && $permissions->can_edit_grade($appointment)) {
-            $appointment->grade = $formdata->grade;
+            // The "No grade" option of the select posts -1.
+            $appointment->grade = ($formdata->grade >= 0) ? $formdata->grade : null;
         }
 
         $caneditnotes = $permissions->can_edit_notes($appointment);

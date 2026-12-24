@@ -27,6 +27,7 @@ defined('MOODLE_INTERNAL') || die();
 use mod_scheduler\course_group_helper;
 use mod_scheduler\local\teacher\rules;
 use mod_scheduler\local\teacher\session_size;
+use mod_scheduler\local\teacher\slot_changed_exception;
 use mod_scheduler\model\scheduler;
 use mod_scheduler\model\slot;
 use mod_scheduler\permission\permissions_manager;
@@ -542,6 +543,9 @@ class scheduler_editslot_form extends scheduler_slotform_base
     /**
      * Fill the form data from an existing slot
      *
+     * A submitted form keeps the rows it was opened with, whatever was booked or cancelled meanwhile: each booking fills
+     * the row that posted its id, and a booking the form does not know gets no row.
+     *
      * @param slot $slot
      * @return stdClass form data
      */
@@ -569,8 +573,15 @@ class scheduler_editslot_form extends scheduler_slotform_base
             $data->emaildate = 0;
         }
 
-        $i = 0;
-        foreach ($slot->get_appointments() as $appointment) {
+        $postedids = $this->_form->getSubmitValue('appointid');
+        foreach ($slot->get_appointments() as $i => $appointment) {
+            if (is_array($postedids)) {
+                $i = array_search((int) $appointment->id, array_map('intval', array_filter($postedids, 'is_scalar')), true);
+            }
+            if ($i === false || !$this->_form->elementExists('studgroup[' . $i . ']')) {
+                continue;
+            }
+
             $data->appointid[$i] = $appointment->id;
             $data->studentid[$i] = $appointment->studentid;
 
@@ -618,7 +629,6 @@ class scheduler_editslot_form extends scheduler_slotform_base
             }
 
             $data->grade[$i] = $appointment->grade;
-            $i++;
         }
 
         return $data;
@@ -628,18 +638,52 @@ class scheduler_editslot_form extends scheduler_slotform_base
      * Save a slot object, updating it with data from the form
      *
      * The teacher, the students of new appointments, the booking group and the appointments named are checked
-     * against what this user is offered before anything is written.
+     * against what this user is offered before anything is written, and so are the free places and the students already
+     * booked, which may have changed since the form was opened. The students removed are told after the lock is released.
      *
      * @param int $slotid
      * @param mixed $data form data
      * @return slot the updated slot
      * @throws moodle_exception nopermissions, invaliduser, invalidgroupid or invalidrecord on a refused value
+     * @throws slot_changed_exception when a new student already has a booking or no place left, or a booking of the form
+     *         was cancelled meanwhile; nothing is written
      */
     public function save_slot($slotid, $data) {
         // Appointments are added, removed and marked attended here: under the booking lock, with the slot read inside it.
-        return \mod_scheduler\local\booking::with_lock($this->scheduler, function () use ($slotid, $data) {
-            return $this->save_slot_locked($slotid, $data);
-        });
+        [$slot, $before, $removed] = \mod_scheduler\local\booking::with_lock(
+            $this->scheduler,
+            fn() => $this->save_slot_locked($slotid, $data)
+        );
+        if ($removed) {
+            \mod_scheduler\local\booking::notify_students_of_removal($this->scheduler, $before, $removed);
+        }
+        return $slot;
+    }
+
+    /**
+     * Refuse new students the slot has no place for, or who have a booking in it, counting the bookings it has now.
+     *
+     * A request that adds nobody passes: a slot already over its limit stays editable.
+     *
+     * @param slot $slot the slot as read under the booking lock
+     * @param int[] $newstudents
+     * @param int[] $removedids ids of the appointments the same request removes
+     * @param int $limit places of the slot after the save, 0 for no limit
+     * @throws slot_changed_exception
+     */
+    private function require_places(slot $slot, array $newstudents, array $removedids, int $limit): void {
+        $booked = [];
+        foreach ($slot->get_appointments() as $appointment) {
+            if (!in_array((int) $appointment->id, $removedids, true)) {
+                $booked[] = (int) $appointment->studentid;
+            }
+        }
+        foreach ($newstudents as $studentid) {
+            if (in_array($studentid, $booked, true) || ($limit > 0 && count($booked) >= $limit)) {
+                throw new slot_changed_exception();
+            }
+            $booked[] = $studentid;
+        }
     }
 
     /**
@@ -647,10 +691,11 @@ class scheduler_editslot_form extends scheduler_slotform_base
      *
      * @param int $slotid
      * @param mixed $data form data
-     * @return slot the updated slot
+     * @return array [the updated slot, the slot as it was (null for a new one), the data of the appointments removed]
      * @throws moodle_exception see {@see save_slot()}
      */
     private function save_slot_locked($slotid, $data) {
+        global $DB;
 
         $context = $this->scheduler->get_context();
         $rules = rules::for_current_user($this->scheduler);
@@ -658,7 +703,9 @@ class scheduler_editslot_form extends scheduler_slotform_base
         if ($slotid) {
             $slot = $this->scheduler->get_slot($slotid);
             $rules->require_editable_slot($slot);
+            $before = $this->scheduler->get_slot($slotid);
         } else {
+            $before = null;
             $slot = new slot($this->scheduler);
             $rules->require_can_add_slots();
         }
@@ -671,25 +718,36 @@ class scheduler_editslot_form extends scheduler_slotform_base
 
         $studentids = [];
         $newstudents = [];
+        $removedids = [];
         for ($i = 0; $i < $data->appointment_repeats; $i++) {
             $studentids[$i] = self::posted_student($data->studentid[$i] ?? 0);
             $appointid = (int) ($data->appointid[$i] ?? 0);
             if ($appointid && !$slot->get_appointment($appointid)) {
-                throw new moodle_exception('invalidrecord', 'error', '', 'scheduler_appointment');
+                if ($DB->record_exists('scheduler_appointment', ['id' => $appointid])) {
+                    throw new moodle_exception('invalidrecord', 'error', '', 'scheduler_appointment');
+                }
+                // Cancelled since the form was opened: nothing left to do for a row being removed.
+                if (empty($data->deletestudent[$i])) {
+                    throw new slot_changed_exception();
+                }
+            }
+            if ($appointid && !empty($data->deletestudent[$i])) {
+                $removedids[] = $appointid;
             }
             if (!$appointid && empty($data->deletestudent[$i]) && $studentids[$i] > 0) {
                 $newstudents[] = $studentids[$i];
             }
         }
         $rules->require_schedulable_students($newstudents);
-
-        // Set data fields from input form.
-        $slot->starttime = $data->starttime;
-        $slot->duration = $data->duration;
         // The form's rules again, for a caller that does not come through validation().
         if (!empty($data->exclusivityenable) && ($data->exclusivity ?? 0) <= 0) {
             throw new moodle_exception('exclusivitypositive', 'scheduler');
         }
+        $this->require_places($slot, $newstudents, $removedids, $data->exclusivityenable ? (int) $data->exclusivity : 0);
+
+        // Set data fields from input form.
+        $slot->starttime = $data->starttime;
+        $slot->duration = $data->duration;
         $slot->exclusivity = $data->exclusivityenable ? $data->exclusivity : 0;
         $slot->teacherid = $teacherid;
         $slot->appointmentlocation = $data->appointmentlocation;
@@ -720,8 +778,8 @@ class scheduler_editslot_form extends scheduler_slotform_base
         for ($i = 0; $i < $data->appointment_repeats; $i++) {
             $appointid = (int) ($data->appointid[$i] ?? 0);
             if (!empty($data->deletestudent[$i])) {
-                if ($appointid) {
-                    $app = $slot->get_appointment($appointid);
+                $app = $appointid ? $slot->get_appointment($appointid) : null;
+                if ($app) {
                     $removedappointments[] = $app->get_data();
                     $slot->remove_appointment($app);
                 }
@@ -788,8 +846,16 @@ class scheduler_editslot_form extends scheduler_slotform_base
         course_group_helper::add_booked_students($slot);
 
         $slot = $this->scheduler->get_slot($slot->id);
+        if ($before && (int) $before->visibility !== (int) $slot->visibility) {
+            // The group says who booked the slot: it is shown to the people the slot now shows its members to.
+            course_group_helper::set_group_visibility(
+                (int) $slot->coursegroupid,
+                (int) $this->scheduler->courseid,
+                course_group_helper::group_visibility((int) $slot->visibility)
+            );
+        }
 
-        return $slot;
+        return [$slot, $before, $removedappointments];
     }
 }
 

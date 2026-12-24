@@ -579,5 +579,15 @@ function xmldb_scheduler_upgrade($oldversion = 0) {
         upgrade_mod_savepoint(true, 2026113001, 'scheduler');
     }
 
+    if ($oldversion < 2026122400) {
+        // The "No grade" option was stored as the grade -1, events restored by core kept the slot ids of the backup, the
+        // groups of anonymous slots were seen by the whole course, and a booking could outlive its slot. The rows are
+        // corrected here; the gradebook, the calendar and the groups by one background task per activity affected.
+        require_once($CFG->dirroot . '/mod/scheduler/lib.php');
+        \mod_scheduler\local\repair::queue_all();
+
+        upgrade_mod_savepoint(true, 2026122400, 'scheduler');
+    }
+
     return true;
 }

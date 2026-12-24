@@ -38,6 +38,11 @@ require_once($CFG->dirroot . '/mod/scheduler/lib.php');
 class appointment extends mvc_child_record_model
 {
     /**
+     * @var array|null the fields as they are in the database, null for a record not read from it or saved to it yet
+     */
+    protected $stored = null;
+
+    /**
      * get_table
      *
      * @return string
@@ -63,11 +68,43 @@ class appointment extends mvc_child_record_model
     }
 
     /**
+     * Load data from a database record
+     *
+     * @param \stdClass $rec the database record
+     */
+    public function load_record(\stdClass $rec) {
+        parent::load_record($rec);
+        $this->stored = $this->comparable_fields();
+    }
+
+    /**
+     * Whether the appointment differs from its database record, or has none yet.
+     *
+     * @return bool
+     */
+    public function is_changed(): bool {
+        return $this->stored === null || $this->stored !== $this->comparable_fields();
+    }
+
+    /**
+     * The fields in the form the database returns them, so that 0 differs from null and '0' does not from 0.
+     *
+     * @return array
+     */
+    private function comparable_fields(): array {
+        return array_map(
+            fn($value) => $value === null ? null : (string) (is_bool($value) ? (int) $value : $value),
+            (array) $this->data
+        );
+    }
+
+    /**
      * Save the appointment and update the student's grade in the gradebook.
      */
     public function save() {
         $this->data->slotid = $this->get_parent()->get_id();
         parent::save();
+        $this->stored = $this->comparable_fields();
         $scheddata = $this->get_scheduler()->get_data();
         scheduler_update_grades($scheddata, $this->studentid);
     }
@@ -75,8 +112,9 @@ class appointment extends mvc_child_record_model
     /**
      * Delete the appointment with everything it left elsewhere, whichever path deletes it.
      *
-     * Deletes its files, updates the student's grade in the gradebook, removes the student's calendar event and
-     * their name from the teacher's event, and takes the student out of the slot's generated course group.
+     * Deletes its files, updates the student's grade in the gradebook (unless the whole activity goes, grade item
+     * included), removes the student's calendar event and their name from the teacher's event, and takes the student
+     * out of the slot's generated course group.
      */
     public function delete() {
         $studid = (int) $this->studentid;
@@ -85,8 +123,10 @@ class appointment extends mvc_child_record_model
         $slot = $this->get_slot();
         parent::delete();
 
-        $scheddata = $this->get_scheduler()->get_data();
-        scheduler_update_grades($scheddata, $studid);
+        if (!$this->get_scheduler()->is_being_deleted()) {
+            $scheddata = $this->get_scheduler()->get_data();
+            scheduler_update_grades($scheddata, $studid);
+        }
 
         if ($appid) {
             \mod_scheduler\local\appointment_files::delete_for_appointment($this->get_scheduler()->get_context()->id, $appid);

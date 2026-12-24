@@ -7,6 +7,54 @@ notes are in `CHANGES.md`.
 
 ### Changed
 
+- Version 2026122400. Second audit of the whole plugin, each fix with tests. An upgrade step corrects the
+  stored data and queues one background task per activity affected:
+  - Saving the appointment page with "No grade" stored the grade -1, which lowered the student's mean
+    and was shown as "-1/100". It is stored as no grade; the upgrade clears the stored -1 (no real grade
+    can be -1) and the gradebook of those activities is computed again. A restore of an older backup
+    does both too.
+  - The slot form no longer overbooks a slot or books a student twice when a student booked while the
+    form was open: nothing is saved, the teacher stays on the form with what they typed and is told why.
+    It also no longer ends in an error page when several students booked, or one cancelled, meanwhile.
+  - "Delete unused slots" keeps a slot booked at the last moment and says so; deleting a slot takes such
+    a booking with it instead of leaving a row without a slot (the upgrade deletes those rows). The
+    appointment page keeps what the student wrote while the teacher had it open.
+  - Students are told when a slot they booked is deleted or they are removed in the slot form, as they
+    were for "Revoke"; none of the three writes to a student whose appointment is past, marked as seen, or
+    whose enrolment ended. The confirmation of a deletion names the number of bookings.
+  - Course groups generated for slots follow the member visibility of the slot, so the participants page
+    no longer tells the whole course who booked. The group of an anonymous slot can no longer be used in
+    the group mode of other activities. The upgrade changes only existing groups of anonymous slots, to
+    "visible to members", which keeps them usable; a restore does the same to those of an older backup, also one
+    made before 2026113001 or on a site with upstream's version, whose groups have no id number: the slot keeps
+    the group, recognised by its name, instead of getting a second one at the next booking.
+  - Outside the booking period students see their own appointments again. "Cancel booking" is offered for
+    the group or person the booking was made for, the page names the group otherwise and says when nothing
+    was cancelled; with group booking turned off, each student can cancel their own appointment.
+  - A group booking asks for places only for the members still to book.
+  - Booking, cancelling and marking attendance write only what changed, so a slot with many students no
+    longer holds the activity's lock longer the more it has.
+  - A grade hidden in the gradebook is no longer shown to a viewer without "View hidden grades" in the slot
+    list, the tab with the other students, the overview and the export, unless they may edit it; the
+    overview is not sorted by it.
+  - The "Seen" box goes back, with a message, when the server refused the change; its spinner always ends.
+  - "Add repeated slots" creates every day of the range across a change of the clocks, and counts
+    "display from" and reminder dates in calendar days.
+  - Restore: calendar events are those of the restored slots, for every student (the upgrade repairs the
+    events of earlier restores); a reminder already sent stays sent when the dates move; a booking
+    grouping that is missing turns group booking off instead of opening it to every group, and an activity
+    whose grouping was deleted can be duplicated.
+  - A course reset moves the booking period with the start date. Deleting a course no longer leaves
+    gradebook rows behind, nor stops at an activity without a course module.
+  - Reminders are not sent for a hidden or closing course or activity, nor to students its restrictions
+    keep out; they stay due if it opens again in time.
+  - The grade item keeps the ID number of the activity. It used to be replaced by the course module id at
+    every grade: a site that relied on that number must set it as the activity's ID number.
+  - The Excel export grouped by slot works with slot fields alone.
+  - The course overview and the teacher page count bookings in one query instead of one per student or group.
+  - Accessibility: the boxes of the slot list are named, the attendance icon has a text, colours follow the
+    theme's light and dark modes, and the arrow of the participant list turns.
+
 - Version 2026121000, release v5.2-r3: upstream's v5.2-r3 merged. Its four security fixes were
   already in the fork, each stricter, so the fork's code is kept in every conflict:
   - Student lookups of the slot form's picker: the external function already checks guest access,

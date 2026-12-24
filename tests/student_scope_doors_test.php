@@ -662,9 +662,12 @@ final class student_scope_doors_test extends \advanced_testcase {
         $shared = $this->make_slot($this->teacher, [$this->studenta, $this->studentb]);
         $ina = $this->make_slot($this->teacher, [$this->studenta]);
 
+        \core\notification::fetch();
         $this->assert_accepted($this->viewer, 'deleteall');
         $this->assertTrue($DB->record_exists('scheduler_slots', ['id' => $shared->id]));
         $this->assertFalse($DB->record_exists('scheduler_slots', ['id' => $ina->id]));
+        // The slot out of scope is not told about: no "kept" beside the count of slots deleted.
+        $this->assertCount(1, \core\notification::fetch());
 
         $this->grant_viewer_all_groups();
         $this->assert_accepted($this->viewer, 'deleteall');
